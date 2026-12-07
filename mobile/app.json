@@ -1,0 +1,17 @@
+{
+  "expo": {
+    "name": "WellLoop",
+    "slug": "wellloop",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "android": {
+      "package": "com.wellloop.app"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar"
+    ],
+    "scheme": "wellloop"
+  }
+}

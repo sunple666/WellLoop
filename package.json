@@ -1,0 +1,22 @@
+{
+  "name": "wellloop",
+  "version": "0.1.0",
+  "private": true,
+  "workspaces": [
+    "mobile",
+    "server",
+    "packages/contracts"
+  ],
+  "engines": {
+    "node": ">=24.16.0 <25"
+  },
+  "scripts": {
+    "dev:server": "npm run dev -w @wellloop/server",
+    "dev:mobile": "npm run start -w @wellloop/mobile",
+    "android": "npm run android -w @wellloop/mobile",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test -w @wellloop/server",
+    "build:server": "npm run build -w @wellloop/server",
+    "lint": "npm run lint -w @wellloop/mobile"
+  }
+}
