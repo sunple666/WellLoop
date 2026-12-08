@@ -42,9 +42,12 @@ npm run dev:mobile
 - [详细开发分工](docs/development-plan.md)
 - [架构与设计基线](docs/architecture.md)
 - [接口契约与实现状态](docs/api-contract.md)
+- [D 模块实现与交接](docs/d-implementation.md)
+- [D 角色交接清单](docs/d-handoff.md)
 - [协作规范](CONTRIBUTING.md)
 - [首轮任务清单](docs/tasks.md)
 - [验证与评估](evaluation/README.md)
+- [D Agent 评估用例](evaluation/d-agent-cases.md)
 - [开工前检查与剩余事项](docs/readiness-review.md)
 
 ## 检查
