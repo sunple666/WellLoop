@@ -1,5 +1,7 @@
 # WellLoop 项目开发分工说明
-版本：v1.2　日期：2026 年 12 月 7 日
+版本：v1.3　日期：2026 年 12 月 8 日
+
+开工补充：[团队开工与交接](start-here.md) 明确公共文件维护与第一天任务；[API 契约](api-contract.md) 锁定 M1 路径和字段；[任务清单](tasks.md) 记录交接依赖和验收。本文第 9 节为职责索引，具体字段及路径以最新契约为准。原 v1.2 Word 保留为职责参考，开发进度以仓库为准。
 ## 1　实施范围与依据
 本文件明确四名成员在移动端、业务后端和 Agent 模块中的开发责任、接口边界、交付物及验收要求。成员暂以 A、B、C、D 标识，姓名由团队认领后补充。
 Assignment 2 参考范围限定为 output/Assignment2_提交材料。主参考为目录根部《WellLoop_系统设计说明书_2.0.docx》，重点为第 2 章架构、第 3 章模型、第 4 章需求细化、第 5 章界面流程及第 6 章验证。
@@ -145,7 +147,7 @@ B 确认清除/删除 → C 牵头并调用 D 清理 → C 返回状态 → A �
 - B：POST /plans/confirm、/plans/decisions、/plans/pause、/plans/resume；GET /plans/current。
 - A/B：GET /events、/changes/current、/requests/:requestId；B：POST /events/:id/defer、/events/:id/resolve、/changes/:id/undo；GET/PUT /autonomy。
 - B：GET /content/topics、/content/items，提供主题与内容来源/版本/审核日期；A/B：POST /events/:id/feedback，向 D 上报实际展示、稍后及决定。
-上述路径须在首轮开发前锁定。docs/api-contract.md 对每个接口记录负责人、调用方、认证要求、字段、成功/失败样例、状态码、重试及版本行为。
+上述路径在 docs/api-contract.md 的开工版中细化，M1 已补充字段和行为；M2/M3 在对应任务开始前补齐字段、样例及状态机。实现方与调用方共同审查后再编码。
 ## 9.3　关键字段
 userId/goalId 标识账户与目标；actionId/actionVersion 标识审核内容；draftId 标识草案；planVersion 标识正式版本；instanceId 标识具体执行实例。
 operationId 用于记录去重；requestId 用于计划提交去重及结果查询；baseRevision 用于记录冲突；evidenceRevision 用于证据新旧检查；清除代次用于拒绝删除前的过时操作与任务。

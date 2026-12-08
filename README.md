@@ -4,6 +4,8 @@
 
 当前阶段：开发基础工程。已提供四导航 App 占位页、后端健康检查、共享类型和协作规范。账户、数据库持久化、业务接口、通知、同步、Agent 均未实现，不包含健康建议种子数据或演示账号。
 
+**组员开工先读 [团队开工与交接](docs/start-here.md)**，再按 [任务清单](docs/tasks.md) 认领编号任务。该入口包含第一天安排、公共文件负责人、接口依赖和联调顺序。
+
 ## 快速开始
 
 使用 Node.js 24（版本见 `.nvmrc`）、npm 和 Git。在仓库根目录执行：
@@ -36,12 +38,14 @@ npm run dev:mobile
 
 ## 文档
 
+- [团队开工与交接](docs/start-here.md)
 - [详细开发分工](docs/development-plan.md)
 - [架构与设计基线](docs/architecture.md)
 - [接口契约与实现状态](docs/api-contract.md)
 - [协作规范](CONTRIBUTING.md)
 - [首轮任务清单](docs/tasks.md)
 - [验证与评估](evaluation/README.md)
+- [开工前检查与剩余事项](docs/readiness-review.md)
 
 ## 检查
 
