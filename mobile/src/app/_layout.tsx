@@ -1,10 +1,32 @@
-import { Tabs } from 'expo-router';
+import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-export default function Layout() {
-  return <><StatusBar style="dark" /><Tabs screenOptions={{ tabBarActiveTintColor: '#174D38', headerStyle: { backgroundColor: '#FAF7EF' } }}>
-    <Tabs.Screen name="index" options={{ title: '今日' }} />
-    <Tabs.Screen name="review" options={{ title: '复盘' }} />
-    <Tabs.Screen name="health" options={{ title: '健康信息' }} />
-    <Tabs.Screen name="profile" options={{ title: '我的' }} />
-  </Tabs></>;
+import { colors, ScreenState } from '../components/ui';
+import { retrySessionRestore, useSessionLifecycle } from '../lib/use-session';
+
+export default function RootLayout() {
+  const session = useSessionLifecycle();
+  if (session.status === 'loading') {
+    return <ScreenState loading message="正在读取登录状态…" />;
+  }
+  if (session.status === 'error') {
+    return <ScreenState message={session.message} onRetry={retrySessionRestore} />;
+  }
+
+  return (
+    <>
+      <StatusBar style="dark" />
+      <Stack screenOptions={{
+        headerStyle: { backgroundColor: colors.background },
+        headerTintColor: colors.primary,
+        contentStyle: { backgroundColor: colors.background },
+      }}>
+        <Stack.Protected guard={session.status === 'signedOut'}>
+          <Stack.Screen name="sign-in" options={{ title: 'WellLoop' }} />
+        </Stack.Protected>
+        <Stack.Protected guard={session.status === 'signedIn'}>
+          <Stack.Screen name="(app)" options={{ headerShown: false }} />
+        </Stack.Protected>
+      </Stack>
+    </>
+  );
 }

@@ -1,2 +1,2 @@
-import { PlaceholderScreen } from '../components/PlaceholderScreen';
+import { PlaceholderScreen } from '../../../components/PlaceholderScreen';
 export default function Screen() { return <PlaceholderScreen title="今日" />; }

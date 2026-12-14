@@ -63,8 +63,8 @@ A01/C01 先以小 PR 合入公共接口，避免 B/D 长期等待。页面样例
 |---|---|---|
 |根 package.json、lockfile、CI、server/src/app.ts、数据库初始化/迁移执行器|C|所属负责人实现模块路由后交 C 注册；跨角色依赖安装提前沟通，小 PR 合入|
 |mobile/package.json、app.json、src/app/_layout.tsx、src/lib、公共会话/缓存/通知|A|B 复用公共接口，不另建 fetch/登录状态/导航体系|
-|src/app/index.tsx、账户路由和今日相关组件|A|B 的计划/设置页按 A01 路由清单接入|
-|src/app/review.tsx、health.tsx、profile.tsx 及目标/草案/设置/撤销页面|B|业务页面放 src/app，非页面组件放 src/features 或 src/components；共享组件修改与 A 对齐|
+|src/app/(app)/(tabs)/index.tsx、账户路由和今日相关组件|A|B 的计划和设置页按[移动端路由清单](../mobile/README.md)接入|
+|src/app/(app)/(tabs)/ 的 review.tsx、health.tsx、profile.tsx 及目标、草案、设置和撤销页面|B|登录后业务页面放 src/app/(app)，非页面组件放 src/features 或 src/components，共享组件修改与 A 对齐|
 |packages/contracts、docs/api-contract.md|C 协调、模块负责人维护|按 auth/settings/records/plans 拆文件并从 index.ts 导出；提供方与调用方一起审查，不由 C 包办 D 的类型|
 |各 server/src/modules 目录及其数据访问|C/D 按分工归属|禁止直接写对方表；D 的迁移由 D 编写，C 仅提供统一执行入口|
 

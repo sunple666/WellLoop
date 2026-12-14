@@ -19,7 +19,7 @@
     "dev:mobile": "npm run start -w @wellloop/mobile",
     "android": "npm run android -w @wellloop/mobile",
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test -w @wellloop/server",
+    "test": "npm run test --workspaces --if-present",
     "build:server": "npm run build -w @wellloop/server",
     "lint": "npm run lint -w @wellloop/mobile"
   }
