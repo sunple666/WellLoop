@@ -1,0 +1,43 @@
+import type { RecordStatus } from './index.ts';
+import type { Plan, PlannedInstance } from './plan-read.ts';
+
+export type ReasonCode = 'time_conflict' | 'too_tired' | 'forgot' | 'unsuitable' | 'other';
+export interface RecordState {
+  status: RecordStatus;
+  reasonCode: ReasonCode | null;
+  postponedTo: string | null;
+  recordedAt: string;
+}
+export interface Instance extends PlannedInstance { recordRevision: number; record: RecordState | null }
+export interface RecordSyncRequest extends RecordState {
+  operationId: string;
+  instanceId: string;
+  baseRevision: number;
+  dataGeneration: number;
+}
+export interface RecordSyncResult {
+  operationId: string;
+  instance: Instance;
+  evidenceRevision: number;
+  dataGeneration: number;
+}
+export interface TodayResult {
+  date: string;
+  timezone: string;
+  serverTime: string;
+  dataGeneration: number;
+  plan: Plan | null;
+  instances: Instance[];
+}
+export interface WeekStats {
+  weekStart: string;
+  timezone: string;
+  dueCount: number;
+  completedCount: number;
+  completionRate: number | null;
+  validRecordCount: number;
+  reasonCounts: { reasonCode: ReasonCode; count: number }[];
+  evidenceRevision: number;
+}
+export interface RecordRevisionConflict { currentInstance: Instance }
+export interface RecordGenerationConflict { dataGeneration: number }

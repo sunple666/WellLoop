@@ -5,3 +5,5 @@
 每项记录日期、代码版本、环境、前置条件、输入、预期、实际、结论和证据路径。模型评估另记录型号、参数、提示词版本、质量、时延和包含失败/重试的费用。状态为通过/失败/未执行。不要提交真实用户信息或原始对话。
 
 模板：case_id, owner, requirement, environment, input, expected, actual, status, evidence, commit。
+
+C 侧本地证据：[C01](C01.md)、[C02](C02.md)、[C03](C03.md)、[C04](C04.md)；当前完整回归 53 项通过、三项编译检查通过。原路径已补充 [C01—C04 交接](../docs/handoffs/C01-C03.md)，任务仍待真实服务/手机/生产 worker 联调及审查合入，不以替身测试代替正式验收。
