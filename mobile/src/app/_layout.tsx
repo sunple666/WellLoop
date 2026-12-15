@@ -22,6 +22,7 @@ export default function RootLayout() {
       }}>
         <Stack.Protected guard={session.status === 'signedOut'}>
           <Stack.Screen name="sign-in" options={{ title: 'WellLoop' }} />
+          <Stack.Screen name="register" options={{ title: '创建账户' }} />
         </Stack.Protected>
         <Stack.Protected guard={session.status === 'signedIn'}>
           <Stack.Screen name="(app)" options={{ headerShown: false }} />

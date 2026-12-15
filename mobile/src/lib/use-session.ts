@@ -1,9 +1,10 @@
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
+import { isPreview } from './api';
 import { createSessionStore, isSession, type Session } from './session';
 
-const key = 'wellloop.session';
+const key = isPreview ? 'wellloop.preview.session' : 'wellloop.session';
 let webSession: Session | null = null;
 
 const store = createSessionStore({

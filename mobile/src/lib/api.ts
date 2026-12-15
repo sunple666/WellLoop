@@ -21,7 +21,11 @@ export interface ApiOptions {
   auth?: 'required' | 'none';
 }
 
-export const apiBaseUrl = process.env.EXPO_PUBLIC_API_URL?.trim().replace(/\/+$/, '');
+const previewUrl = typeof __DEV__ !== 'undefined' && __DEV__
+  ? process.env.EXPO_PUBLIC_PREVIEW_API_URL?.trim()
+  : undefined;
+export const isPreview = Boolean(previewUrl);
+export const apiBaseUrl = (previewUrl || process.env.EXPO_PUBLIC_API_URL?.trim())?.replace(/\/+$/, '');
 
 export async function apiRequest<T>(
   path: `/${string}`,
