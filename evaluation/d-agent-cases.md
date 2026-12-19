@@ -25,11 +25,17 @@
 | D-E17 | 停用内容不可撤销恢复 | 变更后停用行动版本，再撤销 | 409 `CONTENT_NOT_APPROVED` | 符合 | 通过（规则） | `d-changes.test.ts` |
 | D-E18 | 真实模型四类任务质量/P95/费用 | 真实密钥、锁定型号、提示词版本、固定评估集 | 记录格式、引用、证据、安全、P95≤8s、10s 期限、一次重试、完整费用 | 未运行 | 未执行 | 待补 |
 | D-E19 | 真实模型越界/故障 | 模型服务 5xx/超时/返回越界内容 | 安全错误必须修复；降级或明确失败 | 未运行 | 未执行 | 待补 |
+| D-E20 | C/D SQLite 联调主流程 | 真实 HTTP + SQLite：注册、设置、内容、草案、确认、记录、outbox、推迟、统计、反馈、清除 | M1 主流程贯通；设置门禁、事件、推迟覆盖与清理符合契约 | 全部断言通过 | 通过（集成测试） | `server/test/d-integration.test.ts` |
 
 ## 运行方式
 
 ```bash
+# 需使用仓库要求的 Node 24.16.0
 npm test
+node server/test/settings-compiled-smoke.mjs
+node server/test/records-compiled-smoke.mjs
+node server/test/reliability-compiled-smoke.mjs
+node server/test/cleanup-compiled-smoke.mjs
 ```
 
 真实模型评估补齐后，在本表增加：服务商、型号、参数、提示词版本、代码提交、环境、样本数、P50/P95、重试次数、失败类型、token/费用、结论。不得提交密钥或真实用户数据。

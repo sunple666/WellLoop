@@ -70,6 +70,7 @@ export class AgentService {
   private readonly stats: StatsProvider;
   private readonly model: AgentModel | null;
   private readonly deadlineMs: number;
+  private readonly cancelEpochs = new Map<string, number>();
 
   constructor(
     plans: PlanService,
@@ -84,6 +85,17 @@ export class AgentService {
     this.deadlineMs = options.deadlineMs ?? 10_000;
   }
 
+  /** C05 cancellation hook: late model results must not save a draft. */
+  cancelUser(userId: string): void {
+    this.cancelEpochs.set(userId, (this.cancelEpochs.get(userId) ?? 0) + 1);
+  }
+
+  private assertNotCancelled(userId: string, epoch: number): void {
+    if ((this.cancelEpochs.get(userId) ?? 0) !== epoch) {
+      throw new DomainError('GENERATION_UNAVAILABLE', '任务已取消');
+    }
+  }
+
   async generateInitialPlan(userId: string, context: CommitContext): Promise<Draft> {
     if (this.plans.getCurrentPlan(userId)) {
       throw new DomainError('PLAN_ALREADY_EXISTS', '已有正式计划，请通过调整流程修改');
@@ -96,6 +108,7 @@ export class AgentService {
       throw new DomainError('NO_APPROVED_ACTIONS', '当前目标没有可用的已审核行动');
     }
 
+    const epoch = this.cancelEpochs.get(userId) ?? 0;
     const scope = this.scopeFor(userId, context);
     const toolbox = new AgentToolbox(
       userId,
@@ -115,15 +128,21 @@ export class AgentService {
         if (remaining <= 0) break;
         try {
           const raw = await this.callModel('initial_plan', input, toolbox, remaining);
+          this.assertNotCancelled(userId, epoch);
           if (toolbox.draftId) return this.plans.getDraft(userId, toolbox.draftId);
           return this.saveAgentDraft(userId, scope, raw, context);
-        } catch {
+        } catch (error) {
+          this.assertNotCancelled(userId, epoch);
+          if (error instanceof DomainError && error.code === 'GENERATION_UNAVAILABLE' && error.message === '任务已取消') {
+            throw error;
+          }
           if (toolbox.draftId) return this.plans.getDraft(userId, toolbox.draftId);
           // One retry at most, sharing the original deadline.
         }
       }
     }
 
+    this.assertNotCancelled(userId, epoch);
     const templates = generateInitialTemplates(context, this.content);
     return this.plans.createDraft(userId, {
       ...scope,

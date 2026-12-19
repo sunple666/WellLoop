@@ -52,8 +52,7 @@ async function setup(scope) {
   const cred = { email: randomUUID() + '@example.test', password: randomUUID() };
   const session = await call(null, '/auth/register', cred, 201);
   const auth = 'Bearer ' + session.sessionToken;
-  // Use a C-only fixture for pre-existing data. No plan/content implementation
-  // is installed on the running HTTP server.
+  // Seed pre-existing settings/records directly; the integrated server supplies D.
   const op = {
     instanceId: 'test-instance', operationId: randomUUID(), recordedAt: new Date().toISOString(),
     baseRevision: 0, dataGeneration: 0, status: 'completed', reasonCode: null, postponedTo: null
@@ -72,7 +71,10 @@ async function setup(scope) {
   const data = await call(auth, '/data');
   assert.equal(data.recordCount, 1);
   assert.equal(data.goal.goalCode, 'test-goal');
-  assert.equal(data.autonomy, null);
+  assert.deepEqual(data.autonomy, {
+    level: 'conservative', allowTimeShift: false,
+    allowReminderConflictFix: false, allowEquivalentSubstitution: false,
+  });
   const { requestId, cleanupToken } = await call(auth, '/auth/reauth', { password: cred.password, scope, dataGeneration: 0 });
   const input = { scope, dataGeneration: 0, requestId, cleanupToken, confirm: true };
   return { auth, cred, input, op, id: session.user.id, receipt: () => call('Cleanup ' + cleanupToken, '/data/clear/' + requestId) };

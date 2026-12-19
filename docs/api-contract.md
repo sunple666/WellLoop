@@ -11,6 +11,8 @@ C04 已新增 `GET /stats/feedback`，记录写入已持久保存 outbox，提�
 
 C05 的数据查询、身份复核、清除及删除见第 8 节和 [C05 验证](../evaluation/C05.md)。本分支只实现 C 负责的逻辑，跨模块清理需接入同步接口。
 
+2026-12-19 `integration/cd`：在 C 基础上接入 D 的 `GET /content/topics`、`GET /content/items`、`POST /agent/initial-plan`、`GET /drafts/:id`、`POST /plans/confirm`、`GET /requests/:requestId`、`GET /plans/current`；D 提供 SQLite 存储、计划/实例/推迟适配、初始 Agent 规则降级、问责事件 outbox 消费、反馈读取和清理钩子。真实模型、M2 路由与手机端仍未完成，见 [D 角色交接](d-handoff.md)。
+
 ## 契约状态与适用范围
 
 以下为开工版实施约定，不是 Assignment 2 原文字段。M1 路径和字段按本文开发；改动须先更新本文和共享类型，再由调用方审查。实际实现状态见上方及 [任务清单](tasks.md)，未注册路径仍返回 404。

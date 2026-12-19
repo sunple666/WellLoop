@@ -20,8 +20,17 @@ const prefs = {
 const credentials = () => ({ email: randomUUID() + '@example.test', password: randomUUID() });
 
 const settingsDependencies = { hasCurrentPlan: () => false, isApprovedGoalCode: () => true };
+const cleanupDependencies: CleanupDependencies = {
+  read: () => ({ plan: null, autonomy: null }),
+  pause: () => {},
+  cancel: () => {},
+  purge: () => {},
+};
 
 async function setup(t: test.TestContext, options: Parameters<typeof createBackend>[2] = {}) {
+  if (Object.keys(options).length === 0) {
+    options = { settingsDependencies, cleanupDependencies };
+  }
   const db = openDatabase(':memory:');
   let time = initial;
   const now = () => time;
@@ -184,7 +193,7 @@ test('C05: failed purge stays locked, rolls back effects, retries after restart 
   advance(15 * 60000);
   assert.equal((await read(input)).overdue, true);
   db.exec('DROP TRIGGER fail_clear');
-  const restarted = createBackend(db, now);
+  const restarted = createBackend(db, now, { settingsDependencies, cleanupDependencies });
   restarted.cleanup.maintain();
   assert.equal((await read(input)).state, 'completed');
   assert.equal((await call('/data')).dataGeneration, 1);

@@ -6,6 +6,8 @@
 |2026-12-08|锁定 M1 接口、可撤销 Bearer 会话、版本/幂等/代次规则、共享文件维护人和迁移命名|开工前消除调用方与实现方分歧；详见 api-contract/start-here|会话 7 天、草案 30 分钟、查询未来 7 个本地日、提醒上限 0–10 均为实施参数，不是提交稿原文；M2/M3 开始前补契约|本次为契约审查，业务行为尚未实现或验收|
 |2026-12-08|统一 React/React DOM 到 SDK 58 的 19.3.0，根 overrides 固定、移动端显式声明对等依赖并重建 lockfile|Expo Doctor 发现两个 React 版本；仅 npm install/dedupe 未解决原有解析结果|重新解析兼容范围内的间接依赖；后续 SDK 升级同步更新两项约束，不用 Metro alias 掩盖重复包|检查记录见 dependency-notes|
 |2026-12-08|D 模块实例采用“不可变计划版本 + 确定性展开”的逻辑持久化，不建物理实例行（待 C 联调确认）|实例 ID 由 `planId/version/本地日期/actionId` 稳定生成；重复查询不新增；旧版本保留可追溯|减少写放大；若 C03 需要单独更新推迟后的实例时刻，需补 `d_plan_instance` 表再调整 `getInstances`|`d-plans.test.ts` 稳定 ID/跨日/七日滚动；C 联调时复核|
+|2026-12-19|C/D 联调分支 `integration/cd`：D 实现 SQLite `PlanStore`/`AccountabilityStore`、C `PlanDependencies`/设置/反馈/清理适配和记录 outbox 消费者；新增 `d_instance_override` 保存推迟后时刻|C 交接要求 D 负责自身数据访问与 C05 清理方法；延迟实例时刻需持久化覆盖|M1 主流程在真实 SQLite 跑通；7 天无记录定时、真实模型与 M2 路由仍待补|`d-integration.test.ts`、94 项测试与 4 项编译 smoke（Node 24.16）|
+|2026-12-19|实例仍不建逐实例物理行：不可变版本重建 + `d_instance_override` 仅存推迟覆盖|减少写放大并保留历史版本；C/D 已按该方案联调通过|若后续需要逐实例编辑/物化列表再补表|`d-integration.test.ts` 推迟/今日/周统计|
 |2026-12-08|D 的风险变更对人工确认和自动维护都保留 24h 单一撤销窗口（待 B/C 确认产品范围）|D05/D07 要求保存风险、授权、前后值和服务端期限；人工变更同样可能需要纠错|同一计划窗口未关闭时拒绝再次变更；撤销创建恢复版本并保留记录|`d-changes.test.ts` 窗口边界、幂等、停用内容拒绝|
 
 |2026-12-10|C01 使用 Node 内置 SQLite 与 scrypt，不增加外部依赖；迁移校验 SHA-256、同步事务拒绝嵌套；会话只存摘要|沿用 Node 24.16.0 基线，减少 Windows 原生依赖安装；密码参数和限流窗口见 api-contract|认证为 3 条路由，其余业务保持 404；C05 身份复核尚未实现；D 复用同一连接/认证，不持有跨 await 写事务|本地类型/规范/测试/构建和重启证据见 evaluation/C01.md；待团队联调|

@@ -1,11 +1,12 @@
 import express from 'express';
+import type { Router } from 'express';
 import type { DatabaseSync } from 'node:sqlite';
 import type { ApiResponse, HealthStatus } from '@wellloop/contracts/types';
 import { onError } from './lib/errors.ts';
 import { createAuthService } from './modules/auth/service.ts';
 import { createCleanup, type CleanupDependencies } from './modules/data-delete/service.ts';
 import { createCleanupRouter } from './modules/data-delete/http.ts';
-import { createAuthRouter } from './modules/auth/http.ts';
+import { createAuthRouter, requireAuth } from './modules/auth/http.ts';
 import { createSettingsService } from './modules/settings/service.ts';
 import type { SettingsDependencies } from './modules/settings/service.ts';
 import { createSettingsRouter } from './modules/settings/http.ts';
@@ -18,9 +19,10 @@ import type { FeedbackDependencies } from './modules/stats/feedback.ts';
 import { createFeedbackRouter } from './modules/stats/feedback-http.ts';
 
 export function createApp(db: DatabaseSync, now: () => number = Date.now, settingsDependencies?: SettingsDependencies,
-  planDependencies?: PlanDependencies, feedbackDependencies?: FeedbackDependencies, cleanupDependencies?: CleanupDependencies) {
+  planDependencies?: PlanDependencies, feedbackDependencies?: FeedbackDependencies, cleanupDependencies?: CleanupDependencies,
+  dRouter?: Router) {
   return createBackend(db, now, {
-    settingsDependencies, planDependencies, feedbackDependencies, cleanupDependencies,
+    settingsDependencies, planDependencies, feedbackDependencies, cleanupDependencies, dRouter,
   }).app;
 }
 
@@ -29,6 +31,7 @@ interface BackendOptions {
   planDependencies?: PlanDependencies;
   feedbackDependencies?: FeedbackDependencies;
   cleanupDependencies?: CleanupDependencies;
+  dRouter?: Router;
   guardPath?: string;
 }
 
@@ -56,6 +59,7 @@ export function createBackend(db: DatabaseSync, now: () => number = Date.now, op
   app.use(createSettingsRouter(auth, createSettingsService(db, settingsDependencies)));
   app.use(createRecordRouter(auth, createRecordService(db, planDependencies, now), createStatsService(db, planDependencies, now)));
   app.use(createFeedbackRouter(auth, createFeedbackStatsService(db, feedbackDependencies, planDependencies, now)));
+  if (options.dRouter) app.use(requireAuth(auth), options.dRouter);
   // Other business routes remain unimplemented.
   app.use((_req, res) => {
     res.status(404).json({ ok: false, error: { code: 'NOT_FOUND', message: '接口不存在' } });

@@ -27,6 +27,9 @@ import { expandInstances } from './instances.ts';
 export interface PlanServiceOptions {
   draftTtlMinutes?: number;
   onEvidenceInvalidated?: EvidenceInvalidator;
+  validateNewDraft?: (userId: string, input: CreateDraftInput) => void;
+  validateCommitContext?: (userId: string, context: CommitContext) => void;
+  isDraftCurrent?: (userId: string, draft: Draft) => boolean;
 }
 
 export interface CreateDraftInput {
@@ -47,6 +50,9 @@ export class PlanService {
   private readonly clock: Clock;
   private readonly draftTtlMinutes: number;
   private readonly onEvidenceInvalidated: EvidenceInvalidator | undefined;
+  private readonly validateNewDraft: ((userId: string, input: CreateDraftInput) => void) | undefined;
+  private readonly validateCommitContext: ((userId: string, context: CommitContext) => void) | undefined;
+  private readonly isDraftCurrent: ((userId: string, draft: Draft) => boolean) | undefined;
 
   constructor(
     store: PlanStore,
@@ -59,9 +65,13 @@ export class PlanService {
     this.clock = clock;
     this.draftTtlMinutes = options.draftTtlMinutes ?? 30;
     this.onEvidenceInvalidated = options.onEvidenceInvalidated;
+    this.validateNewDraft = options.validateNewDraft;
+    this.validateCommitContext = options.validateCommitContext;
+    this.isDraftCurrent = options.isDraftCurrent;
   }
 
   createDraft(userId: string, input: CreateDraftInput): Draft {
+    this.validateNewDraft?.(userId, input);
     const now = this.clock();
     const draft: StoredDraft = {
       id: `draft_${randomUUID()}`,
@@ -88,6 +98,13 @@ export class PlanService {
     if (draft.status === 'ready' && Date.parse(draft.expiresAt) <= this.clock().getTime()) {
       draft.status = 'expired';
       this.store.saveDraft(draft);
+    } else if (
+      draft.status === 'ready' &&
+      this.isDraftCurrent &&
+      !this.isDraftCurrent(userId, toDraft(draft))
+    ) {
+      draft.status = 'stale';
+      this.store.saveDraft(draft);
     }
     return toDraft(draft);
   }
@@ -109,67 +126,68 @@ export class PlanService {
   commitPlan(userId: string, request: PlanCommitRequest, context: CommitContext): PlanCommitData {
     if (!request.requestId.trim()) throw new DomainError('VALIDATION_ERROR', '缺少 requestId');
     const payloadHash = `${request.draftId}:${request.dataGeneration}`;
-    const existing = this.store.getRequest(userId, request.requestId);
-    if (existing) {
-      if (existing.kind !== 'commit_plan' || existing.payloadHash !== payloadHash) {
-        throw new DomainError('IDEMPOTENCY_CONFLICT', 'requestId 已用于不同的提交内容');
-      }
-      return existing.result as PlanCommitData;
-    }
-
     const now = this.clock();
-    const draft = this.store.getDraft(userId, request.draftId);
-    if (!draft) throw new DomainError('NOT_FOUND', '草稿不存在');
-    if (draft.status === 'expired' || Date.parse(draft.expiresAt) <= now.getTime()) {
-      draft.status = 'expired';
-      this.store.saveDraft(draft);
-      throw new DomainError('DRAFT_EXPIRED', '草稿已过期，请重新生成');
-    }
-    if (draft.status !== 'ready') throw new DomainError('DRAFT_STALE', '草稿已被使用或失效');
-    if (context.goal.status !== 'active') {
-      throw new DomainError('VALIDATION_ERROR', '目标当前不可用于提交计划');
-    }
-    if (draft.dataGeneration !== request.dataGeneration || draft.dataGeneration !== context.dataGeneration) {
-      throw new DomainError('DATA_GENERATION_MISMATCH', '数据已更新，请刷新后重试');
-    }
-    if (draft.goalId !== context.goal.id || draft.goalRevision !== context.goal.revision) {
-      throw new DomainError('DRAFT_STALE', '目标已变化，请重新生成计划');
-    }
-    if (draft.preferencesRevision !== context.preferences.revision) {
-      throw new DomainError('DRAFT_STALE', '偏好已变化，请重新生成计划');
-    }
-    if (draft.evidenceRevision !== context.evidenceRevision) {
-      throw new DomainError('DRAFT_STALE', '可用证据已变化，请重新生成计划');
-    }
+    return this.store.withTransaction(() => {
+      const existing = this.store.getRequest(userId, request.requestId);
+      if (existing) {
+        if (existing.kind !== 'commit_plan' || existing.payloadHash !== payloadHash) {
+          throw new DomainError('IDEMPOTENCY_CONFLICT', 'requestId 已用于不同的提交内容');
+        }
+        return existing.result as PlanCommitData;
+      }
+      this.validateCommitContext?.(userId, context);
 
-    const current = this.store.getCurrentPlan(userId);
-    const currentVersion = current?.version ?? 0;
-    if (draft.basePlanVersion !== currentVersion) {
-      throw new DomainError('DRAFT_STALE', '计划版本已变化，请重新生成', {
-        basePlanVersion: draft.basePlanVersion,
-        currentPlanVersion: currentVersion,
-      });
-    }
-    if (draft.basePlanVersion === 0 && current) {
-      throw new DomainError('PLAN_ALREADY_EXISTS', '初始计划已存在');
-    }
+      const draft = this.store.getDraft(userId, request.draftId);
+      if (!draft) throw new DomainError('NOT_FOUND', '草稿不存在');
+      if (draft.status === 'expired' || Date.parse(draft.expiresAt) <= now.getTime()) {
+        draft.status = 'expired';
+        this.store.saveDraft(draft);
+        throw new DomainError('DRAFT_EXPIRED', '草稿已过期，请重新生成');
+      }
+      if (draft.status !== 'ready') throw new DomainError('DRAFT_STALE', '草稿已被使用或失效');
+      if (context.goal.status !== 'active') {
+        throw new DomainError('VALIDATION_ERROR', '目标当前不可用于提交计划');
+      }
+      if (draft.dataGeneration !== request.dataGeneration || draft.dataGeneration !== context.dataGeneration) {
+        throw new DomainError('DATA_GENERATION_MISMATCH', '数据已更新，请刷新后重试');
+      }
+      if (draft.goalId !== context.goal.id || draft.goalRevision !== context.goal.revision) {
+        throw new DomainError('DRAFT_STALE', '目标已变化，请重新生成计划');
+      }
+      if (draft.preferencesRevision !== context.preferences.revision) {
+        throw new DomainError('DRAFT_STALE', '偏好已变化，请重新生成计划');
+      }
+      if (draft.evidenceRevision !== context.evidenceRevision) {
+        throw new DomainError('DRAFT_STALE', '可用证据已变化，请重新生成计划');
+      }
 
-    validatePlanTemplates(draft.templates, this.content, context.preferences, context.goal.goalCode);
+      const current = this.store.getCurrentPlan(userId);
+      const currentVersion = current?.version ?? 0;
+      if (draft.basePlanVersion !== currentVersion) {
+        throw new DomainError('DRAFT_STALE', '计划版本已变化，请重新生成', {
+          basePlanVersion: draft.basePlanVersion,
+          currentPlanVersion: currentVersion,
+        });
+      }
+      if (draft.basePlanVersion === 0 && current) {
+        throw new DomainError('PLAN_ALREADY_EXISTS', '初始计划已存在');
+      }
 
-    const plan: StoredPlan = {
-      id: current?.id ?? `plan_${randomUUID()}`,
-      version: currentVersion + 1,
-      status: 'active',
-      goalId: context.goal.id,
-      timezone: context.preferences.timezone,
-      templates: structuredClone(draft.templates),
-      userId,
-      createdAt: now.toISOString(),
-      updatedAt: now.toISOString(),
-    };
-    const result: PlanCommitData = { requestId: request.requestId, plan: toPlan(plan) };
+      validatePlanTemplates(draft.templates, this.content, context.preferences, context.goal.goalCode);
 
-    this.store.withTransaction(() => {
+      const plan: StoredPlan = {
+        id: current?.id ?? `plan_${randomUUID()}`,
+        version: currentVersion + 1,
+        status: 'active',
+        goalId: context.goal.id,
+        timezone: context.preferences.timezone,
+        templates: structuredClone(draft.templates),
+        userId,
+        createdAt: now.toISOString(),
+        updatedAt: now.toISOString(),
+      };
+      const result: PlanCommitData = { requestId: request.requestId, plan: toPlan(plan) };
+
       this.store.savePlan(plan);
       this.onEvidenceInvalidated?.({
         userId,
@@ -206,8 +224,8 @@ export class PlanService {
         result,
         createdAt: now.toISOString(),
       });
+      return result;
     });
-    return result;
   }
 
   getCurrentPlan(userId: string): Plan | null {
