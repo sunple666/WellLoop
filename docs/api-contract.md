@@ -5,9 +5,11 @@
 `GET /health` 无需认证：200 `{"ok":true,"data":{"service":"wellloop-server","status":"ok"}}`。
 未知路径：404 `NOT_FOUND`；非法 JSON：400 `INVALID_JSON`。
 
-C01 本地已实现并测试：`POST /auth/register`、`POST /auth/login`、`POST /auth/logout`。C02 已注册 `GET/PUT /goal`、`GET/PUT /preferences`；C03 已注册 `GET /today`、`POST /records/sync`、`GET /operations/:operationId`、`GET /stats/week`。D01/D02 正式依赖尚未接入，需依赖的路径明确返回 503，缺时间偏好返回 SETTINGS_REQUIRED；实际范围见 [C02 验证](../evaluation/C02.md)、[C03 验证](../evaluation/C03.md)。其余业务路径仍未注册。认证证据见 [C01](../evaluation/C01.md)，实际接线和待验收项见 [C01—C03 交接](handoffs/C01-C03.md)；尚待团队审查合入及 A/B/D 联调。
+C01 本地已实现并测试：`POST /auth/register`、`POST /auth/login`、`POST /auth/logout`。C02 已注册 `GET/PUT /goal`、`GET/PUT /preferences`；C03 已注册 `GET /today`、`POST /records/sync`、`GET /operations/:operationId`、`GET /stats/week`。D01/D02 正式依赖尚未接入，需依赖的路径明确返回 503，缺时间偏好返回 SETTINGS_REQUIRED；实际范围见 [C02 验证](../evaluation/C02.md)、[C03 验证](../evaluation/C03.md)。认证证据见 [C01](../evaluation/C01.md)，实际接线和待验收项见 [C01—C03 交接](handoffs/C01-C03.md)；尚待团队审查合入及 A/B/D 联调。
 
 C04 已新增 `GET /stats/feedback`，记录写入已持久保存 outbox，提供 dispatcher/worker、证据戳与幂等失效方法；M2 细则见第 7 节。D 真实消费者/反馈源及 A/B 队列/展示联调待完成，默认缺反馈源返回 503，未启动空消费者。最新证据见 [C04](../evaluation/C04.md)，交接文档已在原路径扩展到 C01—C04。
+
+C05 的数据查询、身份复核、清除及删除见第 8 节和 [C05 验证](../evaluation/C05.md)。本分支只实现 C 负责的逻辑，跨模块清理需接入同步接口。
 
 ## 契约状态与适用范围
 
@@ -25,8 +27,8 @@ C04 已新增 `GET /stats/feedback`，记录写入已持久保存 outbox，提�
 - 个人接口 401=`UNAUTHENTICATED`；不属于当前用户的资源统一 404=`NOT_FOUND`；输入不合法 400=`VALIDATION_ERROR`；版本冲突 409；超限 413；模型/依赖不可用 503。M1 不使用 202 异步任务返回，模型在总期限内返回草案或明确失败。
 - GET 无副作用。业务写入都做服务端输入/归属校验；草案和模型工具不能直接改活动计划。
 
-- C01 认证实施参数：注册和登录共享 SQLite 固定 15 分钟窗口，每个规范化邮箱最多 10 次、每个来源 IP 最多 30 次（成功与失败均计入；结构校验失败不计入）。超出返回 429 `RATE_LIMITED` 和秒数 `Retry-After`；重启不清空限流。当前不信任 `X-Forwarded-For`，反向代理部署须在 C06 配置可信代理和复核限流。
-- 邮箱最多 254 字符；认证请求只接受 email/password，额外字段返回 400。密码采用 Node scrypt（N=32768、r=8、p=3、16 字节随机盐、64 字节输出）；密码保留原样。令牌为 32 字节随机数的 base64url，数据库仅保存 SHA-256 摘要；认证响应带 `Cache-Control: no-store`。这些是 C01 实施约定，不新增生产部署已完成的声明。
+- C01 认证实施参数：注册、登录和身份复核共享 SQLite 固定 15 分钟窗口，每个规范化邮箱最多 10 次、每个来源 IP 最多 30 次（成功与失败均计入；结构校验失败不计入）。超出返回 429 `RATE_LIMITED` 和秒数 `Retry-After`；重启不清空限流。当前不信任 `X-Forwarded-For`，反向代理部署须在 C06 配置可信代理和复核限流。
+- 邮箱最多 254 字符；注册和登录只接受 email/password，额外字段返回 400。密码采用 Node scrypt（N=32768、r=8、p=3、16 字节随机盐、64 字节输出）；密码保留原样。令牌为 32 字节随机数的 base64url，数据库仅保存 SHA-256 摘要；认证响应带 `Cache-Control: no-store`。这些是 C01 实施约定，不新增生产部署已完成的声明。
 
 ## 2. M1 数据结构
 
@@ -62,9 +64,9 @@ M1 草案有效期为生成后 30 分钟，C/D 的 revision、generation 或内�
 |GET `/content/topics`|D|无|`{items:[{code,title}]}`|只列有生效审核内容的目标/主题，空库返回空数组|
 |GET `/content/items?topic=<code>`|D|topic 可选|`{items:[HealthContent]}`|仅生效审核信息；400 不合法查询；无匹配返回空数组；行动库由模型内部工具读取|
 |GET `/goal`|C|无|`{goal:Goal或null}`|无目标是 200 空数据|
-|PUT `/goal`|C|`{goalCode,baseRevision}`|`{goal:Goal}`|409 REVISION_CONFLICT；已有活动计划时 M1 返回 409 PLAN_CHANGE_REQUIRED，不静默换目标|
+|PUT `/goal`|C|`{goalCode,baseRevision,dataGeneration?}`|`{goal:Goal}`|409 REVISION_CONFLICT；已有活动计划时 M1 返回 409 PLAN_CHANGE_REQUIRED，不静默换目标|
 |GET `/preferences`|C|无|`{preferences:Preferences或null}`|无设置是 200 空数据|
-|PUT `/preferences`|C|Preferences 的可编辑字段及 `baseRevision`，不提交 revision|`{preferences:Preferences}`|400 VALIDATION_ERROR；409 REVISION_CONFLICT；已有活动计划的 M1 编辑返回 PLAN_CHANGE_REQUIRED，M2 接入重校验/通知重排后解除限制|
+|PUT `/preferences`|C|Preferences 的可编辑字段及 `baseRevision`、`dataGeneration?`，不提交 revision|`{preferences:Preferences}`|400 VALIDATION_ERROR；409 REVISION_CONFLICT；已有活动计划的 M1 编辑返回 PLAN_CHANGE_REQUIRED，M2 接入重校验/通知重排后解除限制|
 |POST `/agent/initial-plan`|D|`{}`，服务端读取当前设置|`{draft:Draft}`|409 SETTINGS_REQUIRED/PLAN_ALREADY_EXISTS；503 NO_APPROVED_ACTIONS/GENERATION_UNAVAILABLE|
 |GET `/drafts/:id`|D|无|`{draft:Draft}`|404 NOT_FOUND；过期状态仍可查看，不可确认|
 |POST `/plans/confirm`|D|`{draftId,requestId,dataGeneration}`|`{requestId,plan:Plan}`|409 DRAFT_STALE/IDEMPOTENCY_CONFLICT/DATA_GENERATION_MISMATCH；基础校验失败 400 VALIDATION_ERROR|
@@ -80,7 +82,7 @@ M1 不实现自动替换活动目标/偏好的隐式副作用，也不开放后�
 ### C02 设置实施约定
 
 - 四条设置接口复用 C01 Bearer 认证，响应 `Cache-Control: no-store`。账户从会话读取，拒绝请求体中的 userId、revision、status、自主权字段及其他额外字段。GET 空状态为 `{goal:null}` / `{preferences:null}`，不写默认设置。
-- PUT 为完整替换可编辑字段，所有字段必填（quietHours 可为 null）；baseRevision 是非负安全整数，空对象版本为 0，首次保存为 1，每次成功保存加 1（包括相同值重存）。每账户至多一条目标和偏好；目标 ID 在编辑时保留，新建状态 active，公共接口不编辑 status。
+- PUT 为完整替换可编辑字段，可编辑字段必填（quietHours 可为 null）。初始代次 0 可省略 dataGeneration，清除后须传最新代次。baseRevision 是非负安全整数，空对象版本为 0，首次保存为 1，每次成功保存加 1（包括相同值重存）。每账户至多一条目标和偏好；目标 ID 在编辑时保留，新建状态 active，公共接口不编辑 status。
 - 时区须为 Intl 支持的 IANA 名称（含 UTC），拒绝数字偏移；本地时间严格 HH:mm（00:00–23:59）。weekdays 为不重复的 1–7 整数数组，非空；每周至少一条可用时段，start < end，同一天时段不能重叠，相邻允许。免打扰 start != end，可跨午夜；提醒上限为 0–10 整数。goalCode 为非空、无首尾空白的字符串，且必须通过 D 的当前生效审核主题校验。
 - 修订检查、D 的正式计划门禁/主题校验和保存位于同一同步写事务。结构错误先返回 400；旧 baseRevision 返回 409 REVISION_CONFLICT，details 为 `{currentGoal:Goal或null}` 或 `{currentPreferences:Preferences或null}`；版本匹配但已有正式当前计划（active 或 paused）返回 409 PLAN_CHANGE_REQUIRED。随后校验目标代码并写入；未知/停用代码返回 400 VALIDATION_ERROR。
 - `SettingsDependencies` 定义于 `server/src/modules/settings/service.ts`：D 提供 `hasCurrentPlan(connection,userId):boolean` 和 `isApprovedGoalCode(connection,goalCode):boolean`，均同步使用传入的同一连接，不开嵌套事务、不调用模型/网络。`createApp(db, now, dependencies)` 注入正式实现；不注入时依赖检查返回 503 SETTINGS_DEPENDENCY_UNAVAILABLE（details.dependency 为 hasCurrentPlan / isApprovedGoalCode）。不把未接入查询当作“没有计划”，不内置虚构目标白名单。偏好保存需要计划查询；目标保存还需要主题校验。
@@ -144,7 +146,7 @@ M1 不实现自动替换活动目标/偏好的隐式副作用，也不开放后�
 
 ## 6. M2/M3 路由与契约门槛
 
-路径在此锁定，字段尚未完成；相应任务开始时先由实现方补充请求/响应、状态机、错误和真实样例，再由调用方审查。不能在缺契约时各自实现。完整首版包含这些功能，M1 完成不等于项目完成。
+下表列出预定路径，M3 数据清理字段见第 8 节。其他未完成的字段由实现方补充后交调用方审查。不能在缺契约时各自实现。完整首版包含这些功能，M1 完成不等于项目完成。
 
 |阶段|负责/调用方|接口|
 |---|---|---|
@@ -153,7 +155,7 @@ M1 不实现自动替换活动目标/偏好的隐式副作用，也不开放后�
 |M2|D/A、B|GET `/events`、`/changes/current`；POST `/events/:id/defer`、`/events/:id/resolve`、`/events/:id/feedback`、`/changes/:id/undo`|
 |M3|C/B、A|POST `/auth/reauth`；GET `/data`；POST `/data/clear`；GET `/data/clear/:id`；DELETE `/account`；账户删除后用同一清理凭据查询清理状态，不依赖已撤销会话|
 
-必须补充的细则：D 定义正式拒绝与关闭区别、事件去重及同问题合并键、实际提示反馈 ID、撤销边界和停用内容处理；C/D 定义清除范围、复核凭据有效期、删除任务状态、故障重试和备份删除保护。C 负责部署文档，A 负责真实设备通知/同步说明。
+必须补充的细则：D 定义正式拒绝与关闭区别、事件去重及同问题合并键、实际提示反馈 ID、撤销边界和停用内容处理；清除范围、凭据、重试和恢复约定见第 8 节。C 负责部署文档，A 负责真实设备通知/同步说明。
 
 ## 7. C04 的 M2 实施契约（C 提供，待 A/D 联调审查）
 
@@ -195,3 +197,30 @@ invalidateEvidence(connection,userId,{changeId,dataGeneration,cause}) 要求调�
 同一展示可包含多类响应，各比例不相加为 1；同实例被多个展示关联只计一次。输出 FeedbackStats 含 from/to、timezone、UTC startAt/endAt、asOf、dataGeneration、feedbackRevision/evidenceRevision 和所有计数/比例。D 必须提供明确的 acceptanceId→instanceId 关联，C 不按时间接近推断因果；不把接受率当有效性结论。汇总是当前一致快照，历史展示窗口随后续响应/执行变化，不能当作任意历史时点恢复；复核须保存输入事实快照与版本。
 
 D 的原始上报/反馈写入、展示去重和正式拒绝定义仍属 D06/A/B；C04 只接收上述读投影。查询后续执行需要 D02 的 getInstance（缺依赖仍 503）。这些内部契约与新增只读路由不代做 D 的 M2 业务路由。
+
+## 8. C05 数据生命周期
+
+共享类型在 packages/contracts/src/cleanup.ts。纯 C 库只管理账户、设置、记录和关联的同步数据，plan 和 autonomy 返回 null。下表的计划、授权、外部任务与审计处理是联合接入要求。联合模式须提供 CleanupDependencies，缺少清理依赖时返回 503 CLEANUP_UNAVAILABLE，不能报告跨模块清理成功。以下为本地实施参数，待 A/B 确认。接口使用统一响应、HTTPS 部署及 no-store。除状态查询外使用当前 Bearer 会话，禁止提交 userId。请求严格校验字段，清除和删除必须经用户明确确认。
+
+|请求|成功 data 及调用约定|
+|---|---|
+|GET /data?offset=0|PersonalData，含本人资料、目标、偏好、正式计划、自主权、记录总数及每页最多 50 条记录。nextOffset 为空时结束。cleanup 显示范围与时限。|
+|POST /auth/reauth|ReauthRequest，示例 {"password":"<当前密码>","scope":"preferences","dataGeneration":0}。返回 CleanupProof，服务端生成 requestId 和 cleanupToken。复核绑定当前账户、会话、范围和代次，有效期最多 5 分钟且不超过当前会话，首次提交只能执行一次。重新复核替代上一份未使用凭据。|
+|POST /data/clear|CleanupRequest，例如 {"requestId":"<复核返回的 UUID>","cleanupToken":"<复核返回的凭据>","scope":"preferences","dataGeneration":0,"confirm":true}。只允许 goal、preferences、records、all。|
+|DELETE /account|同上，scope 限 account。受理即撤销全部会话，随后凭清理凭据查询。|
+|GET /data/clear/:id|id 是复核返回的 requestId。只接受 Authorization 头中的 Cleanup 加空格及 cleanupToken，不使用 URL 参数传密钥。未提交、凭据不符或结果到期统一返回 404。|
+
+B 先显示影响范围，A 在最终提交前安全保存编号和凭据。用户取消时不调用执行接口。请求超时先查状态，重试使用原编号和原凭据。相同请求返回原任务当前状态，不能再次执行。凭据只能在原会话内首次提交，受理后仅能读取原任务结果。任务状态不含用户、邮箱或原始内容。
+
+|范围|必须在确认前展示的影响|
+|---|---|
+|goal / preferences|清除选中的设置，保留另一项。暂停并移除依赖旧设置的计划、实例、草案及个性化衍生数据。历史行为保留为独立记录，可在 /data 查看，不再归入新计划。重新设置后需要重新确认计划。|
+|records|清空记录、同步历史、推迟覆盖及衍生统计、事件、草案。保留目标、偏好、已确认的计划模板和自主权。|
+|all|清除账户内全部业务数据与授权，保留登录账户。|
+|account|删除账户、会话、个人业务数据及可关联审计。状态收据限时保留，备份需按恢复保护规则处理。|
+
+开始受理后代次加一，旧同步、确认、草案和晚返回任务不得回写。数据清除保留当前登录，处理中暂时阻止业务读写。A 清理旧队列、缓存和通知，按最新代次重新加载。删除账户另清登录凭据。已有清除代次的设置写入须携带最新 dataGeneration，初始代次兼容未传的旧请求。
+
+首次提交返回 CleanupStatus。立即完成为 200，等待重试为 202。pending → completed，失败进入 retrying，1 秒起指数退避至最多 5 分钟，重启续跑。受理后 15 分钟为活动库处理目标，逾期标记 overdue 并继续重试。完成后 7 天可查。目标时间不代表已清空所有历史备份。
+
+错误包括 400 VALIDATION_ERROR、401 INVALID_CREDENTIALS / UNAUTHENTICATED、403 REAUTH_REQUIRED、409 DATA_GENERATION_MISMATCH / IDEMPOTENCY_CONFLICT / CLEANUP_PENDING、429 RATE_LIMITED、503 CLEANUP_UNAVAILABLE。身份复核沿用认证限流。客户端不打印原始凭据，清除结果未知不能显示成功。

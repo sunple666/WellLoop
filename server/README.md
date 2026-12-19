@@ -1,6 +1,6 @@
 # 后端
 
-C01 本地实现、C02—C04 的 C 侧实现与验证完成：设置、今日/同步/周统计、可靠 outbox/重试、证据戳/失效及反馈汇总。正式 D 依赖待接入，缺服务明确 503，默认不启动空消费者。接口见 [API 契约](../docs/api-contract.md)，最新验证见 [C04](../evaluation/C04.md)，实际导出/接线及前序证据见 [C01—C04 交接](../docs/handoffs/C01-C03.md)。
+当前入口运行 C01—C05，使用 C 的五份迁移。默认未接入外部内容、计划、实例或反馈服务，相应操作缺少依赖时返回 503。见 [接口契约](../docs/api-contract.md)、[C01—C04 交接](../docs/handoffs/C01-C03.md) 和 [C05 验证](../evaluation/C05.md)。
 
 ## 启动
 
@@ -22,7 +22,7 @@ npm.cmd run db:migrate -w @wellloop/server
 
 ## 手动验证认证
 
-保持服务运行，在另一个 PowerShell 窗口执行下列示例。它会创建一个随机命名的本地测试账户，无预置账号。凭据只保存在当前终端变量里，不打印令牌。测试账户保留在开发数据库中，后续清理能力属于 C05。
+保持服务运行，在另一个 PowerShell 窗口执行下列示例。它会创建一个随机命名的本地测试账户，无预置账号。凭据只保存在当前终端变量里，不打印令牌。测试账户保留在开发数据库中，可按文末的 C05 流程删除。
 
 ```powershell
 $baseUrl = 'http://localhost:3000'
@@ -102,7 +102,7 @@ captureEvidenceStamp/assertEvidenceCurrent 在读取/提交时立即检查目标
 
 GET /stats/feedback 的成对 from/to 为本地展示窗口（最多 90 日，缺省本周），反馈/后续执行观察到当前 asOf；计数按实际 presentationId 和明确 acceptanceId→instanceId 关联去重，各分母及零值规则见 API 第 7 节。原始事实由 D 维护，通过 createApp 第 5 参数的 FeedbackDependencies.readFeedback 提供；D 源未接入返回 FEEDBACK_DEPENDENCY_UNAVAILABLE，不返回假零。依赖的 D02 实例服务也必须真实接线。
 
-C04 离线推迟原操作时刻/时段校验和 POSTPONE_EXPIRED 已补充，当前状态会随 409 返回且无新写入；A 手机队列/通知和 D 原安排复核尚待接入。C05 清除/删除任务及备份保护未实现。
+C04 离线推迟原操作时刻/时段校验和 POSTPONE_EXPIRED 已补充，当前状态会随 409 返回且无新写入；A 手机队列/通知和 D 原安排复核尚待接入。清理后的代次处理见 C05。
 
 在根目录先构建，再运行编译 C04 崩溃恢复/证据/反馈检查：
 
@@ -123,3 +123,11 @@ withTransaction(db, tx => ...) 是同步事务入口；回调不能 async、返�
 ## 验证
 
 根目录运行 typecheck、lint、test、build:server。测试使用内存或临时 SQLite，不改开发账户。服务重启保留数据；Ctrl+C 等待 HTTP 请求结束后关闭数据库。
+
+## C05 清除与删除
+
+从仓库根目录执行 npm run test:c05。测试使用临时数据库和合成账户。个人数据查询、身份复核、清除、删除与状态查询见 [接入顺序](src/modules/data-delete/README.md)。
+
+服务启动前先校验独立保护库，再启动清理重试。磁盘主库默认使用相邻的 `<DATABASE_PATH>.guard.sqlite`。部署时用 CLEANUP_GUARD_PATH 指定独立持久路径，恢复主库时保留最新保护库。纯 C 分支请使用独立数据库。不要拿包含其他模块迁移的联调数据库直接启动，也不要删除历史迁移记录来绕过校验。
+
+createBackend(db, now, options) 返回 app 和 cleanup。外部服务接入时，在 options 中提供 cleanupDependencies。createApp 仍可用原有五个参数，第六个参数可传同步清理接口。常驻服务需像 [入口](src/index.ts) 一样调用 cleanup.start()，并在关闭连接前停止定时器。

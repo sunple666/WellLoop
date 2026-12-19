@@ -60,7 +60,7 @@ test('HTTP registration, validation, credential errors and revoked sessions', as
     assert.deepEqual(logout.body.data, { loggedOut: true });
     assert.equal((await post(http.url + '/auth/logout', undefined, login.body.data.sessionToken)).status, 401);
     assert.equal((await post(http.url + '/auth/logout')).status, 401);
-    assert.equal((await post(http.url + '/auth/reauth', {})).status, 404);
+    assert.equal((await post(http.url + '/auth/reauth', {})).status, 401);
     const large = await post(http.url + '/auth/register', { ...credentials, password: 'x'.repeat(110000) });
     assert.equal(large.status, 413);
   } finally { await http.close(); db.close(); }

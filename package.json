@@ -20,6 +20,7 @@
     "android": "npm run android -w @wellloop/mobile",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test -w @wellloop/server",
+    "test:c05": "npm run build:server && node --test server/test/cleanup.test.ts && node server/test/cleanup-compiled-smoke.mjs",
     "build:server": "npm run build -w @wellloop/server",
     "lint": "npm run lint -w @wellloop/mobile"
   }

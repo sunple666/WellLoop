@@ -158,7 +158,7 @@ test('C03 upgrade preserves historical operations without inventing historical r
   const root = resolve(serverDirectory, 'data');
   const directory = mkdtempSync(join(root, '.c04-upgrade-'));
   const old = join(directory, 'old'); mkdirSync(old);
-  for (const name of readdirSync(migrationsDirectory).filter(name => !name.includes('C_reliability'))) copyFileSync(join(migrationsDirectory, name), join(old, name));
+  for (const name of readdirSync(migrationsDirectory).filter(name => !name.includes('C_reliability') && !name.includes('C_cleanup'))) copyFileSync(join(migrationsDirectory, name), join(old, name));
   const path = join(directory, 'test.sqlite'); let db = openDatabase(path, old);
   try {
     db.exec("INSERT INTO users VALUES ('a', 'a@example.test', 'test-only', 0, 0)");
@@ -167,7 +167,7 @@ test('C03 upgrade preserves historical operations without inventing historical r
     db.close(); db = openDatabase(path);
     assert.equal(db.prepare('SELECT count(*) AS n FROM record_operations').get()!.n, 1);
     assert.equal(db.prepare('SELECT count(*) AS n FROM record_outbox').get()!.n, 0);
-    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()!.n, 4);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()!.n, 5);
   } finally {
     if (db.isOpen) db.close();
     assert.equal(resolve(dirname(directory)), root); assert.ok(basename(directory).startsWith('.c04-upgrade-'));

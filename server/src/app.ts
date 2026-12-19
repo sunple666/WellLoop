@@ -3,6 +3,8 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { ApiResponse, HealthStatus } from '@wellloop/contracts/types';
 import { onError } from './lib/errors.ts';
 import { createAuthService } from './modules/auth/service.ts';
+import { createCleanup, type CleanupDependencies } from './modules/data-delete/service.ts';
+import { createCleanupRouter } from './modules/data-delete/http.ts';
 import { createAuthRouter } from './modules/auth/http.ts';
 import { createSettingsService } from './modules/settings/service.ts';
 import type { SettingsDependencies } from './modules/settings/service.ts';
@@ -16,7 +18,22 @@ import type { FeedbackDependencies } from './modules/stats/feedback.ts';
 import { createFeedbackRouter } from './modules/stats/feedback-http.ts';
 
 export function createApp(db: DatabaseSync, now: () => number = Date.now, settingsDependencies?: SettingsDependencies,
-  planDependencies?: PlanDependencies, feedbackDependencies?: FeedbackDependencies) {
+  planDependencies?: PlanDependencies, feedbackDependencies?: FeedbackDependencies, cleanupDependencies?: CleanupDependencies) {
+  return createBackend(db, now, {
+    settingsDependencies, planDependencies, feedbackDependencies, cleanupDependencies,
+  }).app;
+}
+
+interface BackendOptions {
+  settingsDependencies?: SettingsDependencies;
+  planDependencies?: PlanDependencies;
+  feedbackDependencies?: FeedbackDependencies;
+  cleanupDependencies?: CleanupDependencies;
+  guardPath?: string;
+}
+
+export function createBackend(db: DatabaseSync, now: () => number = Date.now, options: BackendOptions = {}) {
+  const { settingsDependencies, planDependencies, feedbackDependencies } = options;
   const app = express();
   app.disable('x-powered-by');
   // C06 must explicitly configure trusted deployment proxies before enabling this.
@@ -29,6 +46,12 @@ export function createApp(db: DatabaseSync, now: () => number = Date.now, settin
     res.json(response);
   });
   const auth = createAuthService(db, now);
+  const cleanup = createCleanup(db, auth, now, {
+    guardPath: options.guardPath,
+    dependencies: options.cleanupDependencies,
+    hasExternalServices: Boolean(settingsDependencies || planDependencies || feedbackDependencies),
+  });
+  app.use(createCleanupRouter(cleanup));
   app.use('/auth', createAuthRouter(auth));
   app.use(createSettingsRouter(auth, createSettingsService(db, settingsDependencies)));
   app.use(createRecordRouter(auth, createRecordService(db, planDependencies, now), createStatsService(db, planDependencies, now)));
@@ -38,5 +61,5 @@ export function createApp(db: DatabaseSync, now: () => number = Date.now, settin
     res.status(404).json({ ok: false, error: { code: 'NOT_FOUND', message: '接口不存在' } });
   });
   app.use(onError);
-  return app;
+  return { app, cleanup };
 }

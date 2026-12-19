@@ -6,4 +6,4 @@
 
 模板：case_id, owner, requirement, environment, input, expected, actual, status, evidence, commit。
 
-C 侧本地证据：[C01](C01.md)、[C02](C02.md)、[C03](C03.md)、[C04](C04.md)；当前完整回归 53 项通过、三项编译检查通过。原路径已补充 [C01—C04 交接](../docs/handoffs/C01-C03.md)，任务仍待真实服务/手机/生产 worker 联调及审查合入，不以替身测试代替正式验收。
+C 侧验证记录见 [C01](C01.md)、[C02](C02.md)、[C03](C03.md)、[C04](C04.md) 和 [C05](C05.md)。跨模块依赖使用测试适配器，联合运行、手机端和部署验收单独记录。

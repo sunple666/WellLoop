@@ -49,6 +49,13 @@ export function readSettingsContext(connection: DatabaseSync, userId: string): S
 }
 
 export function createSettingsService(db: DatabaseSync, dependencies: SettingsDependencies = missingDependencies) {
+  function currentSettings(tx: DatabaseSync, userId: string, generation: number | undefined) {
+    const current = readSettingsContext(tx, userId);
+    if (current.dataGeneration !== generation) {
+      throw new ApiError(409, 'DATA_GENERATION_MISMATCH', '数据已更新，请刷新', { dataGeneration: current.dataGeneration });
+    }
+    return current;
+  }
   function guardPlan(tx: DatabaseSync, userId: string) {
     if (booleanResult(dependencies.hasCurrentPlan(tx, userId), 'hasCurrentPlan')) {
       throw new ApiError(409, 'PLAN_CHANGE_REQUIRED', '已有正式计划，设置修改需通过计划变更流程');
@@ -60,7 +67,7 @@ export function createSettingsService(db: DatabaseSync, dependencies: SettingsDe
     putGoal(userId: string, input: unknown): Goal {
       const body = parseGoal(input);
       return withTransaction(db, tx => {
-        const current = readSettingsContext(tx, userId).goal;
+        const current = currentSettings(tx, userId, body.dataGeneration).goal;
         if (body.baseRevision !== (current?.revision ?? 0)) {
           throw new ApiError(409, 'REVISION_CONFLICT', '目标已更新，请确认', { currentGoal: current });
         }
@@ -77,9 +84,9 @@ export function createSettingsService(db: DatabaseSync, dependencies: SettingsDe
       });
     },
     putPreferences(userId: string, input: unknown): Preferences {
-      const { baseRevision, ...fields } = parsePreferences(input);
+      const { baseRevision, dataGeneration, ...fields } = parsePreferences(input);
       return withTransaction(db, tx => {
-        const current = readSettingsContext(tx, userId).preferences;
+        const current = currentSettings(tx, userId, dataGeneration).preferences;
         if (baseRevision !== (current?.revision ?? 0)) {
           throw new ApiError(409, 'REVISION_CONFLICT', '偏好已更新，请确认', { currentPreferences: current });
         }

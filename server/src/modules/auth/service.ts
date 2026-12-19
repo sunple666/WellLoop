@@ -7,7 +7,7 @@ import { dummyPasswordHash, hashPassword, verifyPassword } from './password.ts';
 
 const SESSION_DURATION = 7 * 24 * 60 * 60 * 1000;
 const RATE_WINDOW = 15 * 60 * 1000;
-const digest = (value: string) => createHash('sha256').update(value).digest('hex');
+export const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const unauthenticated = () => new ApiError(401, 'UNAUTHENTICATED', '请重新登录');
 export interface AuthContext {
   user: SessionUser;
@@ -53,7 +53,13 @@ export function createAuthService(db: DatabaseSync, now: () => number = Date.now
     });
   }
 
+  function allowAccess(userId: string) {
+    if (db.prepare('SELECT 1 FROM cleanup_jobs WHERE user_id=?').get(userId)) {
+      throw new ApiError(409, 'CLEANUP_PENDING', '正在清理数据，请稍后重试');
+    }
+  }
   function issueSession(tx: DatabaseSync, user: UserRow): Session {
+    allowAccess(user.id);
     const time = now();
     const token = randomBytes(32).toString('base64url');
     tx.prepare('DELETE FROM sessions WHERE user_id = ? OR expires_at <= ?').run(user.id, time);
@@ -98,8 +104,24 @@ export function createAuthService(db: DatabaseSync, now: () => number = Date.now
         FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`)
         .get(digest(token), now());
       if (!row) throw unauthenticated();
+      allowAccess(String(row.id));
       return { user: { id: String(row.id), email: String(row.email) }, dataGeneration: Number(row.data_generation),
         expiresAt: new Date(Number(row.expires_at)).toISOString() };
+    },
+    async verifyCurrent(token: string, password: string, ip: string) {
+      const initial = this.authenticate(token);
+      consumeAttempt(initial.user.email, ip);
+      const row = db.prepare('SELECT password_hash FROM users WHERE id=?').get(initial.user.id);
+      if (!row || !await verifyPassword(password, String(row.password_hash))) {
+        throw new ApiError(401, 'INVALID_CREDENTIALS', '当前密码错误');
+      }
+      // A login, logout or cleanup may have occurred while scrypt ran.
+      const current = this.authenticate(token);
+      if (initial.user.id !== current.user.id || current.dataGeneration !== initial.dataGeneration ||
+          !db.prepare('SELECT 1 FROM users WHERE id=? AND password_hash=?').get(current.user.id, row.password_hash)) {
+        throw unauthenticated();
+      }
+      return current;
     },
     logout(token: string): void {
       db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(digest(token));

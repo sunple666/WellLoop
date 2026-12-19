@@ -307,8 +307,8 @@ test('settings persist across reopening and an independent Node process, and a s
     const otherDb = openDatabase(path);
     try {
       const otherConnection = createSettingsService(otherDb, dependencies);
-      const updated = firstConnection.putGoal('a', { goalCode: 'test-rest', baseRevision: 1 });
-      assert.throws(() => otherConnection.putGoal('a', { goalCode: 'test-move', baseRevision: 1 }), { code: 'REVISION_CONFLICT' });
+      const updated = firstConnection.putGoal('a', { goalCode: 'test-rest', baseRevision: 1, dataGeneration: 3 });
+      assert.throws(() => otherConnection.putGoal('a', { goalCode: 'test-move', baseRevision: 1, dataGeneration: 3 }), { code: 'REVISION_CONFLICT' });
       assert.deepEqual(otherConnection.getGoal('a'), updated);
     } finally { otherDb.close(); }
   } finally {
@@ -335,13 +335,13 @@ test('C02 migration upgrades an existing C01 database without changing accounts 
     db.close();
     db = openDatabase(path);
     assert.deepEqual(db.prepare('SELECT * FROM schema_migrations WHERE name = ?').get(base), previous);
-    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()!.n, 4);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()!.n, 5);
     assert.equal(db.prepare('SELECT password_hash FROM users WHERE id = ?').get('existing')!.password_hash, 'test-hash');
     assert.equal(db.prepare('SELECT token_hash FROM sessions WHERE user_id = ?').get('existing')!.token_hash, 'test-digest');
     assert.deepEqual(readSettingsContext(db, 'existing'), { goal: null, preferences: null, dataGeneration: 2 });
     const service = createSettingsService(db, { hasCurrentPlan: () => false, isApprovedGoalCode: () => true });
-    assert.equal(service.putGoal('existing', { goalCode: 'test-move', baseRevision: 0 }).revision, 1);
-    assert.equal(service.putPreferences('existing', preferenceInput).revision, 1);
+    assert.equal(service.putGoal('existing', { goalCode: 'test-move', baseRevision: 0, dataGeneration: 2 }).revision, 1);
+    assert.equal(service.putPreferences('existing', { ...preferenceInput, dataGeneration: 2 }).revision, 1);
   } finally {
     if (db.isOpen) db.close();
     assert.equal(resolve(dirname(directory)), dataDirectory);

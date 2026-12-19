@@ -3,7 +3,7 @@ import type { RequestHandler, Response } from 'express';
 import type { AuthContext, AuthService } from './service.ts';
 import { ApiError } from '../../lib/errors.ts';
 
-function bearer(header: string | undefined): string {
+export function bearer(header: string | undefined): string {
   const match = /^Bearer ([A-Za-z0-9_-]{43})$/i.exec(header ?? '');
   if (!match) throw new ApiError(401, 'UNAUTHENTICATED', '请重新登录');
   return match[1];

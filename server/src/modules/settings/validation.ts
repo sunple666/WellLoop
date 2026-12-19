@@ -4,16 +4,16 @@ import { ApiError } from '../../lib/errors.ts';
 function invalid(field: string): never {
   throw new ApiError(400, 'VALIDATION_ERROR', '设置字段不合法，请检查输入', { field });
 }
-function fields(input: unknown, names: string[], field: string): Record<string, unknown> {
+function fields(input: unknown, names: string[], field: string, optional: string[] = []): Record<string, unknown> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return invalid(field);
   const body = input as Record<string, unknown>;
-  if (Object.keys(body).some(key => !names.includes(key)) || names.some(key => !Object.hasOwn(body, key))) {
+  if (Object.keys(body).some(key => !names.includes(key) && !optional.includes(key)) || names.some(key => !Object.hasOwn(body, key))) {
     return invalid(field);
   }
   return body;
 }
-function revision(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return invalid('baseRevision');
+function revision(value: unknown, field = 'baseRevision'): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return invalid(field);
   return value;
 }
 function time(value: unknown, field: string): string {
@@ -21,14 +21,17 @@ function time(value: unknown, field: string): string {
   return value;
 }
 export function parseGoal(input: unknown): PutGoalRequest {
-  const body = fields(input, ['goalCode', 'baseRevision'], 'goal');
+  const body = fields(input, ['goalCode', 'baseRevision'], 'goal', ['dataGeneration']);
   if (typeof body.goalCode !== 'string' || !body.goalCode || body.goalCode.trim() !== body.goalCode) {
     return invalid('goalCode');
   }
-  return { goalCode: body.goalCode, baseRevision: revision(body.baseRevision) };
+  return {
+    dataGeneration: revision(body.dataGeneration === undefined ? 0 : body.dataGeneration, 'dataGeneration'),
+    goalCode: body.goalCode, baseRevision: revision(body.baseRevision)
+  };
 }
 export function parsePreferences(input: unknown): PutPreferencesRequest {
-  const body = fields(input, ['timezone', 'availableSlots', 'reminderLimit', 'quietHours', 'baseRevision'], 'preferences');
+  const body = fields(input, ['timezone', 'availableSlots', 'reminderLimit', 'quietHours', 'baseRevision'], 'preferences', ['dataGeneration']);
   // Numeric offsets are accepted by some Intl versions but are not IANA names.
   if (typeof body.timezone !== 'string' || !/^[A-Za-z_]+(?:\/[A-Za-z0-9_+-]+)*$/.test(body.timezone)) {
     return invalid('timezone');
@@ -59,6 +62,9 @@ export function parsePreferences(input: unknown): PutPreferencesRequest {
     if (start === end) return invalid('quietHours');
     quietHours = { start, end };
   }
-  return { timezone: body.timezone, availableSlots, reminderLimit: body.reminderLimit,
-    quietHours, baseRevision: revision(body.baseRevision) };
+  return {
+    dataGeneration: revision(body.dataGeneration === undefined ? 0 : body.dataGeneration, 'dataGeneration'),
+    timezone: body.timezone, availableSlots, reminderLimit: body.reminderLimit,
+    quietHours, baseRevision: revision(body.baseRevision)
+  };
 }
