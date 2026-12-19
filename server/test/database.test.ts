@@ -58,7 +58,7 @@ test('migrations are repeatable; transactions roll back and forbid nested/async 
   const db = openDatabase(':memory:');
   try {
     runMigrations(db);
-    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()!.n, 5);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()!.n, 7);
     assert.equal(db.prepare('PRAGMA foreign_keys').get()!.foreign_keys, 1);
     assert.throws(() => withTransaction(db, tx => {
       tx.exec("INSERT INTO users VALUES ('rollback', 'r@example.test', 'test-only', 0, 0)");

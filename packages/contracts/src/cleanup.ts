@@ -1,7 +1,7 @@
 import type { Goal, Preferences } from './settings.ts';
 import type { RecordState } from './records.ts';
 import type { Plan } from './plan-read.ts';
-import type { AutonomyLevel } from './index.ts';
+import type { AutonomyLevel } from './plans.ts';
 
 export type ClearScope = 'goal' | 'preferences' | 'records' | 'all';
 export type CleanupScope = ClearScope | 'account';

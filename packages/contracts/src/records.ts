@@ -1,4 +1,4 @@
-import type { RecordStatus } from './index.ts';
+import type { RecordStatus } from './common.ts';
 import type { Plan, PlannedInstance } from './plan-read.ts';
 
 export type ReasonCode = 'time_conflict' | 'too_tired' | 'forgot' | 'unsuitable' | 'other';
