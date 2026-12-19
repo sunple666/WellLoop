@@ -1,6 +1,6 @@
 # 后端
 
-当前入口运行 C01—C05，使用 C 的五份迁移。默认未接入外部内容、计划、实例或反馈服务，相应操作缺少依赖时返回 503。见 [接口契约](../docs/api-contract.md)、[C01—C04 交接](../docs/handoffs/C01-C03.md) 和 [C05 验证](../evaluation/C05.md)。
+当前 `integration/cd` 入口运行 C01—C05 并接入 D 的内容库、正式计划/实例、初始 Agent 规则路径、问责事件、反馈读取与清理钩子（见 [D 角色交接](../docs/d-handoff.md)）。真实模型与 M2 路由尚未接入。见 [接口契约](../docs/api-contract.md)、[C01—C04 交接](../docs/handoffs/C01-C03.md) 和 [C05 验证](../evaluation/C05.md)。
 
 ## 启动
 
