@@ -62,8 +62,8 @@ D 负责的内容库、计划/草案/实例、四类 Agent 工作流、风险变
 ### 2.6 持久化与审计
 
 - 新增两个 D 迁移：
-  - `server/migrations/202612081200_d_content_and_plans.sql`
-  - `server/migrations/202612081201_d_accountability.sql`
+  - `server/migrations/202612081200_D_content_and_plans.sql`
+  - `server/migrations/202612081201_D_accountability.sql`
 - 新增 D→C 证据失效钩子：提交/暂停/变更/撤销时在事务内通知 C 递增 `evidenceRevision`。
 - 计划决定、变更、撤销、审计记录有独立表/内存实现。
 

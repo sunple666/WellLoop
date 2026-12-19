@@ -50,14 +50,14 @@ server/src/modules/d/
   module.ts               依赖装配 + 内存存储
   index.ts                导出
 server/migrations/
-  202612081200_d_content_and_plans.sql
-  202612081201_d_accountability.sql
+  202612081200_D_content_and_plans.sql
+  202612081201_D_accountability.sql
 server/test/d-*.test.ts   D 模块测试
 ```
 
 ## 3. C 接入步骤
 
-1. **迁移**：C01 的迁移执行器按文件名顺序执行 `server/migrations/202612081200_d_content_and_plans.sql` 与 `202612081201_d_accountability.sql`。已执行文件不再修改，后续用新迁移。表前缀 `d_`，C 不直接写这些表。
+1. **迁移**：C01 的迁移执行器按文件名顺序执行 `server/migrations/202612081200_D_content_and_plans.sql` 与 `202612081201_D_accountability.sql`。已执行文件不再修改，后续用新迁移。表前缀 `d_`，C 不直接写这些表。
 2. **实现两个存储接口**：`PlanStore`、`AccountabilityStore`。方法均为同步（`better-sqlite3`/`node:sqlite` 均可）；`withTransaction` 必须使用 C 传入的同一连接，不能嵌套开写事务。所有查询必须带 `user_id` 归属条件。
 3. **种子**：启动时调用 `createSeededContent(clock)`，或把 `seed.ts` 的固定 ID/版本写入种子表；重复加载不得产生副本。不要用初始化脚本覆盖 D 表。
 4. **认证与上下文**：`createDRouter` 需要 `resolveUserId(req)` 和 `loadContext(userId)`。后者返回 `CommitContext`（目标、偏好、`evidenceRevision`、`dataGeneration`、自主权）。身份只从 C 的 Bearer 会话取，不能读请求体里的 `userId`。
