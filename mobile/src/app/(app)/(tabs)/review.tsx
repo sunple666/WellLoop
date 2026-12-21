@@ -112,7 +112,7 @@ export default function ReviewScreen() {
     setError(null);
     setReview(null);
     setEvents([]);
-    Promise.all([fetchReview(), isDemoMode() ? fetchEvents() : []])
+    Promise.all([fetchReview(), fetchEvents()])
       .then(([result, items]) => {
         if (!active) return;
         setReview(result);
@@ -350,7 +350,7 @@ export default function ReviewScreen() {
         </Card>
       ) : null}
 
-      {isDemoMode() && <Card title="受控调整（至少两个选项）">
+      {<Card title="受控调整（至少两个选项）">
         <Button label="生成调整方案" onPress={handleLoadAdjustments} loading={busy} />
         {options.length > 0 ? (
           <>

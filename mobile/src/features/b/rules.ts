@@ -113,8 +113,11 @@ export function sampleTier(validRecordCount: number): SampleTier {
 export function hasCorrectableHypothesis(review: ReviewView): boolean {
   return (
     sampleTier(review.stats.validRecordCount) === 'analysis' &&
+    !review.confirmedSummary &&
     review.narrative.some(
-      (segment) => segment.kind === 'barrier_hypothesis' && segment.source === 'agent',
+      (segment) =>
+        segment.kind === 'barrier_hypothesis' &&
+        (segment.source === 'agent' || segment.source === 'rule_template'),
     )
   );
 }

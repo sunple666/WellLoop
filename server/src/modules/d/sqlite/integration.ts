@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
+import { Router } from 'express';
 import type {
   FeedbackPresentation,
   FeedbackReadResult,
@@ -23,25 +24,20 @@ import type { EvidenceInvalidator } from '../hooks.ts';
 import { PlanService } from '../plans/service.ts';
 import type { PlanStore } from '../plans/store.ts';
 import { createDRouter } from '../router.ts';
-import type { AutonomyPolicy, CommitContext, Draft } from '@wellloop/contracts/types';
+import { createDM2Router } from '../m2-router.ts';
+import type { CommitContext, Draft } from '@wellloop/contracts/types';
 import type { StatsProvider } from '../stats.ts';
 import { SqliteAccountabilityStore } from './accountability-store.ts';
 import { isApprovedGoalCode, loadContentLibraryFromDb, seedContentDatabase } from './content.ts';
 import { SqlitePlanStore } from './plan-store.ts';
 import { createPlanDependencies } from './plan-dependencies.ts';
+import { M2Service, readAutonomyPolicy } from './m2.ts';
 
 export interface DIntegrationOptions {
   now?: () => number;
   model?: AgentModel | null;
   deadlineMs?: number;
 }
-
-const DEFAULT_AUTONOMY: AutonomyPolicy = {
-  level: 'conservative',
-  allowTimeShift: false,
-  allowReminderConflictFix: false,
-  allowEquivalentSubstitution: false,
-};
 
 const PLAN_TABLES = [
   'd_plan_undo_window',
@@ -51,9 +47,16 @@ const PLAN_TABLES = [
   'd_plan_request',
   'd_plan_draft',
   'd_plan',
+  'd_barrier_analysis',
+  'd_barrier_summary',
+  'd_adjustment_option',
 ];
 const RECORD_DERIVED_TABLES = [
   'd_instance_override',
+  'd_barrier_analysis',
+  'd_barrier_summary',
+  'd_adjustment_option',
+  'd_event_presentation',
   'd_plan_draft',
   'd_accountability_operation',
   'd_accountability_feedback',
@@ -66,19 +69,6 @@ const RECORD_DERIVED_TABLES = [
 ];
 
 type Row = Record<string, unknown>;
-
-function readAutonomy(db: DatabaseSync, userId: string): AutonomyPolicy {
-  const row = db
-    .prepare('SELECT * FROM d_autonomy WHERE user_id = ?')
-    .get(userId) as Row | undefined;
-  if (!row) return { ...DEFAULT_AUTONOMY };
-  return {
-    level: row.level as AutonomyPolicy['level'],
-    allowTimeShift: Boolean(row.allow_time_shift),
-    allowReminderConflictFix: Boolean(row.allow_reminder_conflict_fix),
-    allowEquivalentSubstitution: Boolean(row.allow_equivalent_substitution),
-  };
-}
 
 function generationOf(db: DatabaseSync, userId: string): number {
   const row = db.prepare('SELECT data_generation FROM users WHERE id = ?').get(userId) as
@@ -112,7 +102,8 @@ export interface DIntegration {
   feedbackDependencies: FeedbackDependencies;
   cleanupDependencies: CleanupDependencies;
   recordConsumer: RecordEventConsumer;
-  router: ReturnType<typeof createDRouter>;
+  m2: M2Service;
+  router: Router;
   cancelUser(userId: string): void;
 }
 
@@ -213,6 +204,17 @@ export function createDIntegration(
   });
   const changes = new PlanChangeService(plans, planStore, content, clock, invalidator);
   const events = new AccountabilityService(accountabilityStore, clock);
+  const m2 = new M2Service({
+    db,
+    now,
+    content,
+    plans,
+    agent,
+    changes,
+    events,
+    stats: statsService,
+    planStore,
+  });
 
   const loadContext = (userId: string): CommitContext | null => {
     const settings = readSettingsContext(db, userId);
@@ -222,7 +224,7 @@ export function createDIntegration(
       preferences: settings.preferences,
       evidenceRevision: readEvidenceRevision(db, userId),
       dataGeneration: settings.dataGeneration,
-      autonomy: readAutonomy(db, userId),
+      autonomy: readAutonomyPolicy(db, userId),
     };
   };
 
@@ -299,7 +301,7 @@ export function createDIntegration(
     read(_db, userId, _generation) {
       return {
         plan: planDependencies.getCurrentPlan(db, userId, _generation),
-        autonomy: readAutonomy(db, userId),
+        autonomy: readAutonomyPolicy(db, userId),
       };
     },
     pause(_db, userId, scope) {
@@ -341,13 +343,19 @@ export function createDIntegration(
     },
   };
 
-  const router = createDRouter({
-    content,
-    plans,
-    agent,
-    resolveUserId: (_req, res) => getAuthContext(res).user.id,
-    loadContext,
-  });
+  const resolveUserId = (_req: unknown, res: import('express').Response) =>
+    getAuthContext(res).user.id;
+  const router = Router();
+  router.use(
+    createDRouter({
+      content,
+      plans,
+      agent,
+      resolveUserId,
+      loadContext,
+    }),
+  );
+  router.use(createDM2Router({ m2, resolveUserId }));
 
   return {
     content,
@@ -361,6 +369,7 @@ export function createDIntegration(
     feedbackDependencies,
     cleanupDependencies,
     recordConsumer,
+    m2,
     router,
     cancelUser: (userId) => agent.cancelUser(userId),
   };

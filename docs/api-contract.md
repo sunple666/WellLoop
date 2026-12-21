@@ -226,3 +226,101 @@ B 先显示影响范围，A 在最终提交前安全保存编号和凭据。用�
 首次提交返回 CleanupStatus。立即完成为 200，等待重试为 202。pending → completed，失败进入 retrying，1 秒起指数退避至最多 5 分钟，重启续跑。受理后 15 分钟为活动库处理目标，逾期标记 overdue 并继续重试。完成后 7 天可查。目标时间不代表已清空所有历史备份。
 
 错误包括 400 VALIDATION_ERROR、401 INVALID_CREDENTIALS / UNAUTHENTICATED、403 REAUTH_REQUIRED、409 DATA_GENERATION_MISMATCH / IDEMPOTENCY_CONFLICT / CLEANUP_PENDING、429 RATE_LIMITED、503 CLEANUP_UNAVAILABLE。身份复核沿用认证限流。客户端不打印原始凭据，清除结果未知不能显示成功。
+
+## 9. D M2 接口契约（2026-12-21）
+
+共享类型在 `packages/contracts/src/m2.ts`，路径与第二阶段要求一致。全部接口需要 `Authorization: Bearer <sessionToken>`，成功返回 `{ok:true,data}`，错误沿用统一结构。所有写操作必须由服务端重新校验内容审核、时段、证据修订、代次和授权；页面确认不能绕过门禁。
+
+|方法/路径|请求|成功 data|主要错误/语义|
+|---|---|---|---|
+|GET `/autonomy`|无|`AutonomyView`（直接返回，不包外层 key）|默认 `conservative`、三项关闭、`revision=0`|
+|PUT `/autonomy`|`AutonomyUpdateRequest` `{level,allowTimeShift,allowReminderFix,allowEquivalentSwap,baseRevision}`|`AutonomyView`，`revision+1`|400 `VALIDATION_ERROR`（字段/级别上限，单项开关不得超过级别上限）；409 `REVISION_CONFLICT`（details.currentAutonomy）|
+|POST `/agent/weekly-review`|`{weekStart?}` 或 `{}`|`ReviewView`（直接返回）|缺设置 409 `SETTINGS_REQUIRED`；统计数据来自 C；低于 3 条有效记录不输出障碍假设；最多 2 个问题；每次生成保存分析，`analysisId` 用于确认/纠正|
+|POST `/agent/barriers`|`{}`|`{analysis: BarrierAnalysisView}`|同上，不生成叙述；保存分析 `analysisId`|
+|POST `/barriers/confirm`|`BarrierConfirmRequest` `{analysisId,reasonCode,isCorrection,note?}`|`ReviewView`|404 分析不存在；409 `EVIDENCE_STALE`（分析已过期/代次变化）；确认/纠正递增 `evidenceRevision`（cause=`barrier_corrected`），旧调整方案和旧草案立即失效|
+|POST `/agent/adjustments`|`{}`|`{proposalId, options: AdjustmentOptionView[]}`；至少 2 个|409 `PLAN_CHANGE_REQUIRED`（无正式计划或暂停）；503 `GENERATION_UNAVAILABLE`；每个选项重新校验并服务端重算风险；有效期 30 分钟；`templates` 不返回客户端，仅保存服务端用于确认|
+|POST `/plans/decisions`|`PlanDecisionInput` `{requestId,optionId,decision,reasonCode,revised?}`|`{requestId, plan}`|decision=`accept|modify|reject|keep|pause`；accept/modify 必须带有效 optionId（modify 可带 `revised` 模板重新校验）；`requestId` 幂等（同 ID 不同载荷 409 `IDEMPOTENCY_CONFLICT`）；旧方案/证据变化 409 `EVIDENCE_STALE`；已有撤销窗口未关闭 409 `UNDO_WINDOW_OPEN`；reject/keep 记录决定和原因，不改变计划|
+|POST `/plans/pause`|`{}`|`{plan}`|无计划 404；幂等：已暂停返回当前计划；暂停时同步问责暂停计时，停止新实例|
+|POST `/plans/resume`|`{}`|`{plan}`|无计划 404；幂等：已激活返回当前计划；恢复时暂停时间不计入 7 天无记录|
+|GET `/changes/current`|无|`{change: CurrentChangeView \| null}`|只返回仍有 open 撤销窗口的最新变更；`undoable` 按服务器当前时间计算；包含差异 `changes`、原因、风险、来源和 `undoDeadline`|
+|POST `/changes/:id/undo`|`{requestId}`|`{requestId, plan}`|撤销创建恢复前一有效计划的新版本；`requestId` 幂等；窗口过期/已撤销 409 `UNDO_EXPIRED`；停用内容不可恢复 409 `CONTENT_NOT_APPROVED`|
+|GET `/events`|无|`{events: EventView[]}`|包含 pending/deferred/resolved；`prompted` 仅在实际上报展示后为 true；多阈值合并为同一事件|
+|POST `/events/:id/defer`|`{}`|`{event}`|稍后不改计划、不算正式决定、不重置计数；事件进入 deferred 保留待办|
+|POST `/events/:id/resolve`|`{decision:'adjust'|'pause'|'keep', reasonCode}`|`{event}`|事件 resolved；decision=pause 同时暂停当前计划；reasonCode 可为 null 或跳过原因枚举|
+|POST `/events/:id/feedback`|`{displayed:boolean, response:'deferred'|'closed'|'accepted'|'dismissed'}`|`{feedbackId: string \| null}`|`displayed=true` 才创建展示事实并标记 prompted；response 映射到 C 反馈投影（closed/dismissed→dismissed）；同一事件合并展示，重复反馈不重复创建展示|
+
+### 9.1 示例
+
+`POST /agent/weekly-review` 返回 data：
+
+```json
+{
+  "stats": {
+    "weekStart": "2026-12-07",
+    "timezone": "Asia/Shanghai",
+    "dueCount": 4,
+    "completedCount": 1,
+    "completionRate": 0.25,
+    "validRecordCount": 3,
+    "reasonCounts": [
+      { "reasonCode": "time_conflict", "count": 2 },
+      { "reasonCode": "too_tired", "count": 1 }
+    ],
+    "evidenceRevision": 4
+  },
+  "narrative": [
+    { "id": "weekly_uuid", "source": "rule_template", "kind": "observation", "text": "本周到期 4 个，完成 1 个，完成率 25%。", "evidence": ["到期行动 4 个"] },
+    { "id": "an_uuid", "source": "rule_template", "kind": "barrier_hypothesis", "text": "假设：时间冲突", "evidence": ["本周结构化原因中出现 2 次", "有效记录 3 条"] }
+  ],
+  "questions": ["本周最影响执行的是「时间冲突」吗？"],
+  "confirmedSummary": null,
+  "analysisId": "an_uuid"
+}
+```
+
+`POST /barriers/confirm`：
+
+```json
+{ "analysisId": "an_uuid", "reasonCode": "time_conflict", "isCorrection": true, "note": "时间冲突" }
+```
+
+`POST /agent/adjustments` 返回 data：
+
+```json
+{
+  "proposalId": "prop_uuid",
+  "options": [
+    {
+      "id": "opt_uuid",
+      "title": "整体后移 15 分钟",
+      "summary": "基于当前周模板与可用时段；只移动时间，不改变行动与频率。",
+      "changes": [
+        { "field": "桌边站立一会儿时段", "before": "18:00 · 2 分钟", "after": "18:15 · 2 分钟" }
+      ],
+      "rationale": "基于当前周模板与可用时段；只移动时间，不改变行动与频率。",
+      "risks": ["低风险：不改变行动结构与频率", "只移动时间，不改变行动和频率"],
+      "requiresExplicitConfirm": true,
+      "valid": true
+    }
+  ]
+}
+```
+
+`POST /plans/decisions` 接受方案：
+
+```json
+{ "requestId": "uuid", "optionId": "opt_uuid", "decision": "accept", "reasonCode": "time_conflict" }
+```
+
+`POST /events/:id/feedback`：
+
+```json
+{ "displayed": true, "response": "closed" }
+```
+
+### 9.2 自主权与自动维护
+
+- 默认保守；`PUT /autonomy` 按级别上限校验：保守三项全关；平衡允许 `allowTimeShift`、`allowReminderFix`；积极再允许 `allowEquivalentSwap`。单项开关不能超过级别上限，`baseRevision` 冲突返回 409。
+- `M2Service.runAutomaticMaintenance(userId)` 只在选项低风险且 `allow*` 授权时调用 `PlanChangeService(mode=auto)` 生成计划新版本、审计和 24h 撤销窗口；未授权时返回 `applied=false` 不改计划。
+- 7 天无记录由 `M2Service.checkAccountability(now)` 周期执行（入口 `ACCOUNTABILITY_INTERVAL_MS`，默认 60000ms）；读取 C 当前目标/最新记录时间，计划或目标暂停时不计时；同一目标只保留一个未解决事件，多阈值合并。
+- 真实模型通过环境变量配置：`DEEPSEEK_API_KEY`（必需才启用）、`DEEPSEEK_MODEL`（默认 `deepseek-chat`）、`DEEPSEEK_BASE_URL`（默认 `https://api.deepseek.com`）。未配置或模型失败/超时按 Agent 服务规则回退 `rule_template`，不阻塞记录接口。

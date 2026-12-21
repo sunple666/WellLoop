@@ -85,7 +85,7 @@ export default function ChangeScreen() {
     } catch (e) {
       if (e instanceof ApiError && e.code === 'NETWORK_ERROR') {
         setNotice(`撤销结果未知：请稍后用同一 requestId=${requestId} 重试查询，避免重复撤销`);
-      } else if (e instanceof ApiError && e.code === 'UNDO_WINDOW_CLOSED') {
+      } else if (e instanceof ApiError && (e.code === 'UNDO_WINDOW_CLOSED' || e.code === 'UNDO_EXPIRED')) {
         setError('撤销窗口已按服务端时间关闭，无法撤销');
       } else {
         setError(e instanceof Error ? e.message : '撤销失败，当前计划保持不变，可重试');

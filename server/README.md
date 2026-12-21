@@ -131,3 +131,9 @@ withTransaction(db, tx => ...) 是同步事务入口；回调不能 async、返�
 服务启动前先校验独立保护库，再启动清理重试。磁盘主库默认使用相邻的 `<DATABASE_PATH>.guard.sqlite`。部署时用 CLEANUP_GUARD_PATH 指定独立持久路径，恢复主库时保留最新保护库。纯 C 分支请使用独立数据库。不要拿包含其他模块迁移的联调数据库直接启动，也不要删除历史迁移记录来绕过校验。
 
 createBackend(db, now, options) 返回 app 和 cleanup。外部服务接入时，在 options 中提供 cleanupDependencies。createApp 仍可用原有五个参数，第六个参数可传同步清理接口。常驻服务需像 [入口](src/index.ts) 一样调用 cleanup.start()，并在关闭连接前停止定时器。
+
+## D M2 与模型配置
+
+M2 路由：`/autonomy`、`/agent/weekly-review|barriers|adjustments`、`/barriers/confirm`、`/plans/decisions|pause|resume`、`/changes/current`、`/changes/:id/undo`、`/events` 及事件动作。契约见 `docs/api-contract.md` 第 9 节。
+
+模型通过 `server/.env` 配置，只需 `DEEPSEEK_API_KEY`（可选 `DEEPSEEK_MODEL`、`DEEPSEEK_BASE_URL`）；未配置时使用规则模板。7 天无记录检查间隔用 `ACCOUNTABILITY_INTERVAL_MS`（默认 60000）。

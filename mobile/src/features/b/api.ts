@@ -192,12 +192,11 @@ export async function fetchReview(weekStart?: string): Promise<ReviewView> {
   if (isDemoMode()) {
     return delay(!weekStart || weekStart === demoReview.stats.weekStart ? demoReview : demoLowSampleReview);
   }
-  const stats = await fetchWeekStats(weekStart);
-  return {
-    stats,
-    narrative: [{ id: 'raw', source: 'raw_stats', kind: 'raw_stats', text: '当前仅提供本周统计。' }],
-    questions: [], confirmedSummary: null,
-  };
+  const data = await apiRequest<ReviewView>('/agent/weekly-review', {
+    method: 'POST',
+    body: weekStart ? { weekStart } : {},
+  });
+  return data;
 }
 
 export async function confirmBarriers(payload: BarrierConfirmPayload): Promise<ReviewView> {

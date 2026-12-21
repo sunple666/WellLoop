@@ -199,12 +199,12 @@ test('barriers and reviews refuse conclusions below three valid records', async 
     clock: clock.clock,
   });
   const analysis = await module.agent.analyzeBarriers('u1', context());
-  assert.equal(analysis.source, 'raw_stats');
+  assert.equal(analysis.source, 'rule_template');
   assert.equal(analysis.sampleCount, 1);
   assert.deepEqual(analysis.hypotheses, []);
   assert.ok(analysis.questions.length <= 2);
   const review = await module.agent.weeklyReview('u1', context());
-  assert.equal(review.source, 'raw_stats');
+  assert.equal(review.source, 'rule_template');
   assert.ok(review.narrative.includes('样本较少'));
 });
 

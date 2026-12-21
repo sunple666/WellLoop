@@ -103,38 +103,45 @@ export function createDRouter(deps: DRouteDependencies): Router {
     res.json({ ok: true, data: { plan: deps.plans.getCurrentPlan(userId) } });
   });
 
-  router.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
-    if (isDomainError(error)) {
-      const body = {
-        ok: false,
-        error: {
-          code: error.code,
-          message: error.message,
-          ...(error.details === undefined ? {} : { details: error.details }),
-        },
-      };
-      res.status(error.status).json(body);
-      return;
-    }
-    // C's ApiError and other module errors carry {status, code, message, details}.
-    if (
-      isRecord(error) &&
-      typeof error.status === 'number' &&
-      typeof error.code === 'string' &&
-      typeof error.message === 'string'
-    ) {
-      res.status(error.status).json({
-        ok: false,
-        error: {
-          code: error.code,
-          message: error.message,
-          ...(error.details === undefined ? {} : { details: error.details }),
-        },
-      });
-      return;
-    }
-    next(error);
-  });
+  router.use(dErrorHandler);
 
   return router;
 }
+
+export function dErrorHandler(
+  error: unknown,
+  _req: Request,
+  res: Response,
+  next: NextFunction,
+): void {
+  if (isDomainError(error)) {
+    res.status(error.status).json({
+      ok: false,
+      error: {
+        code: error.code,
+        message: error.message,
+        ...(error.details === undefined ? {} : { details: error.details }),
+      },
+    });
+    return;
+  }
+  // C's ApiError and other module errors carry {status, code, message, details}.
+  if (
+    isRecord(error) &&
+    typeof error.status === 'number' &&
+    typeof error.code === 'string' &&
+    typeof error.message === 'string'
+  ) {
+    res.status(error.status).json({
+      ok: false,
+      error: {
+        code: error.code,
+        message: error.message,
+        ...(error.details === undefined ? {} : { details: error.details }),
+      },
+    });
+    return;
+  }
+  next(error);
+}
+

@@ -167,7 +167,7 @@ test('C03 upgrade preserves historical operations without inventing historical r
     db.close(); db = openDatabase(path);
     assert.equal(db.prepare('SELECT count(*) AS n FROM record_operations').get()!.n, 1);
     assert.equal(db.prepare('SELECT count(*) AS n FROM record_outbox').get()!.n, 0);
-    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()!.n, 8);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()!.n, 9);
   } finally {
     if (db.isOpen) db.close();
     assert.equal(resolve(dirname(directory)), root); assert.ok(basename(directory).startsWith('.c04-upgrade-'));

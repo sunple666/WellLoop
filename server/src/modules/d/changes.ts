@@ -125,6 +125,11 @@ export class PlanChangeService {
       undoDeadline,
       before: structuredClone(current.templates),
       after: structuredClone(after),
+      source: 'rule_template',
+      reason:
+        (mode === 'auto' ? '自动维护：' : '手动调整：') +
+        (assessment.reasons.length > 0 ? assessment.reasons.join('；') : '计划变更'),
+      createdAt: now.toISOString(),
     };
     const window: UndoWindow = {
       id: `undo_${changeId}`,
