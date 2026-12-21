@@ -10,9 +10,9 @@ A 维护基础、今日、同步与通知，B 维护复盘、健康信息、我�
 |`/register`|`register.tsx`，注册成功后进入今日页|`A02`|
 |`/`|`(app)/(tabs)/index.tsx`|A03|
 |`/review`、`/health`、`/profile`|`(app)/(tabs)/review.tsx`、`health.tsx`、`profile.tsx`|B|
-|`/setup`、`/plans/drafts/[id]`|建议在 `(app)/setup.tsx` 和 `(app)/plans/drafts/[id].tsx` 添加页面|B|
+| `/settings`、`/draft` | `(app)/settings.tsx`、`(app)/draft.tsx` |B|
 
-已登录的业务页面放在 `(app)/`，仅四个常驻页面放在 `(tabs)/`。B 的子页面由外层 Stack 接管，因此无需增加底部标签。登录状态恢复期间显示等待页。退出或 401 会卸载受保护页面，返回登录入口。请在 B 的设置页落地后再接入首次登录导航。
+已登录的业务页面放在 `(app)/`，仅四个常驻页面放在 `(tabs)/`。B 的子页面由外层 Stack 接管，因此无需增加底部标签。登录状态恢复期间显示等待页。退出或 401 会卸载受保护页面，返回登录入口。新用户从今日页进入目标与偏好设置，确认草案后回到今日。
 
 ## 共用请求与界面
 
@@ -22,7 +22,11 @@ A 维护基础、今日、同步与通知，B 维护复盘、健康信息、我�
 - A04/A05 在 `TodayProvider.tsx` 注册账户清理。主动退出前，若仍有未同步操作，需明确确认放弃。退出、过期及 401 都会清除该账户缓存、待同步队列和提醒。清理失败可重试。
 - `src/components/ui.tsx` 提供共用颜色、按钮、卡片和加载/空数据/重试视图。下一个表单可在 A02 中补充字段组件。
 
-## A02 和 A03 本机预览
+## 四人联调
+
+使用[联合验证记录](../evaluation/ABCD.md)中的启动方式。单独运行时需关闭 EXPO_PUBLIC_DEMO 并移除 EXPO_PUBLIC_PREVIEW_API_URL。
+
+## A02 和 A03 独立样例（仅供早期界面检查）
 
 本机预览用于在 C 的接口合入前检查 UI。它使用相同的请求路径与响应结构，将测试账户和记录保存在 `server/data/a-preview.json`。运行正式后端的方式见 [开工文档](../docs/start-here.md)。
 
@@ -52,7 +56,7 @@ A 维护基础、今日、同步与通知，B 维护复盘、健康信息、我�
 
 ## B 与 D 的接入点
 
-在受保护页面调用 `useToday()`。B 保存偏好、确认计划、暂停、恢复或撤销成功后调用 `await store.sync(true)`。清除任务确认完成后调用 `await clearLocalData()`，账户删除成功后还需 `await clearSession()`。B 接入引导后将无计划入口接到设置页，并保留「我的」中已有的账户及提醒操作。
+在受保护页面调用 `useToday()`。B 保存偏好、确认计划、暂停、恢复或撤销成功后调用 `await store.sync(true)`。清除任务确认完成后调用 `await clearLocalData()`，账户删除成功后还需 `await clearSession()`。无计划入口已接入设置页。
 
 调用 `setPrompts(items)` 传入已合并的变更、复盘或问责项，类型见 `TodayPrompt`。今日页在前台且空闲时优先显示变更，每个 ID 通过 `onShown` 上报首次渲染，查看和稍后分别调用 `onOpen`、`onLater`。事件读取和反馈请求待 D 提供正式路由后接入，当前没有模拟用户反馈。
 

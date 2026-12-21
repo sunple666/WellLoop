@@ -136,7 +136,10 @@ export function createSessionStore(storage: SessionStorage) {
       if (currentSession() !== session) {
         throw new ApiError('SESSION_CHANGED', '登录状态已变更，请重新打开页面');
       }
-      if (error instanceof ApiError && error.status === 401) await invalidate(session, 'expired');
+      if (error instanceof ApiError && error.status === 401 &&
+          !(path === '/auth/reauth' && error.code === 'INVALID_CREDENTIALS')) {
+        await invalidate(session, 'expired');
+      }
       throw error;
     }
   }

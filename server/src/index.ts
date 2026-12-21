@@ -12,6 +12,7 @@ const db = openDatabase();
 const d = createDIntegration(db, { now: Date.now });
 const { app, cleanup } = createBackend(db, Date.now, {
   guardPath: process.env.CLEANUP_GUARD_PATH,
+  webOrigin: process.env.WELLLOOP_WEB_ORIGIN,
   settingsDependencies: d.settingsDependencies,
   planDependencies: d.planDependencies,
   feedbackDependencies: d.feedbackDependencies,

@@ -2,7 +2,7 @@
 
 面向青年健康习惯的移动端助手：计划、记录、复盘、受控调整与撤销。
 
-当前 `integration/cd` 分支在 C01—C05 基础上接入 D 的内容库、正式计划/实例、初始 Agent（规则降级）、问责事件、反馈读取与清理钩子；M1 主流程已用真实 SQLite 跑通。真实模型、M2 路由、手机端和通知重排尚待联调。见 [C01—C04 交接](docs/handoffs/C01-C03.md)、[D 角色交接](docs/d-handoff.md)、[C05 验证](evaluation/C05.md) 和 [C06 部署准备](docs/C06.md)。
+A、B 前端已接入 C+D 联合后端，注册到正式计划和打卡已在本机浏览器走通。Windows 安装依赖后，在仓库根目录运行 `.\start-local.ps1` 并访问 http://localhost:8083 。详见[四人联合验证记录](evaluation/ABCD.md)。真实模型、进阶调整和 Android 真机提醒仍待接入或验证。模块历史记录见 [C01—C04 交接](docs/handoffs/C01-C03.md)、[D 角色交接](docs/d-handoff.md)、[C05 验证](evaluation/C05.md) 和 [C06 部署准备](docs/C06.md)。
 
 **组员开工先读 [团队开工与交接](docs/start-here.md)**，再按 [任务清单](docs/tasks.md) 认领编号任务。该入口包含第一天安排、公共文件负责人、接口依赖和联调顺序。
 

@@ -96,7 +96,7 @@ export function TodayScreen() {
       <Card>
         <Text style={styles.subtitle}>{state.needsSettings ? '还没有时间偏好' : '暂时没有今日安排'}</Text>
         <Text style={styles.body}>{state.needsSettings ? '需要先设置目标和可用时段，再确认计划。' : '请联网获取今天的安排。'}</Text>
-        {state.needsSettings && <Button secondary label="前往我的" onPress={() => router.navigate('/profile')} />}
+        {state.needsSettings && <Button secondary label="设置目标与偏好" onPress={() => router.push('/settings')} />}
       </Card>
       {syncInfo}
     </ScrollView>;
@@ -127,7 +127,7 @@ export function TodayScreen() {
         <Card>
           <Text style={styles.subtitle}>还没有计划</Text>
           <Text style={styles.body}>设置目标并确认计划后，今日行动会显示在这里。</Text>
-          <Button secondary label="前往我的" onPress={() => router.navigate('/profile')} />
+          <Button secondary label="设置目标与偏好" onPress={() => router.push('/settings')} />
         </Card>
       )}
       {syncInfo}

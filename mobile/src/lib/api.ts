@@ -31,6 +31,7 @@ export async function apiRequest<T>(
   path: `/${string}`,
   { method = 'GET', body, signal }: ApiOptions = {},
   token?: string,
+  scheme: 'Bearer' | 'Cleanup' = 'Bearer',
 ): Promise<T> {
   if (!apiBaseUrl) {
     throw new ApiError('API_NOT_CONFIGURED', '请配置 mobile/.env 中的 EXPO_PUBLIC_API_URL');
@@ -40,7 +41,7 @@ export async function apiRequest<T>(
     throw new ApiError('INVALID_API_PATH', '接口路径无效');
   }
   const headers: Record<string, string> = { Accept: 'application/json' };
-  if (token) headers.Authorization = `Bearer ${token}`;
+  if (token) headers.Authorization = `${scheme} ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   let response: Response;

@@ -33,6 +33,7 @@ interface BackendOptions {
   cleanupDependencies?: CleanupDependencies;
   dRouter?: Router;
   guardPath?: string;
+  webOrigin?: string;
 }
 
 export function createBackend(db: DatabaseSync, now: () => number = Date.now, options: BackendOptions = {}) {
@@ -41,6 +42,18 @@ export function createBackend(db: DatabaseSync, now: () => number = Date.now, op
   app.disable('x-powered-by');
   // C06 must explicitly configure trusted deployment proxies before enabling this.
   app.set('trust proxy', false);
+  if (options.webOrigin) {
+    const origin = options.webOrigin;
+    app.use((req, res, next) => {
+      if (req.get('origin') === origin) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type,Authorization');
+        res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,DELETE,OPTIONS');
+        if (req.method === 'OPTIONS') return res.sendStatus(204);
+      }
+      next();
+    });
+  }
   app.use(express.json({ limit: '100kb' }));
   app.get('/health', (_req, res) => {
     const response: ApiResponse<HealthStatus> = {

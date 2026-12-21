@@ -76,3 +76,13 @@ test('a failed cleanup can be retried without restoring the old session', async 
   assert.equal(attempts, 2);
   assert.equal(store.getState().status, 'signedOut');
 });
+
+test('wrong reauthentication password preserves the signed in account', async t => {
+  const { store } = setup(sessionFor('current'));
+  await store.restore();
+  t.mock.method(globalThis, 'fetch', async () => Response.json({
+    ok: false, error: { code: 'INVALID_CREDENTIALS', message: 'Wrong password' },
+  }, { status: 401 }));
+  await assert.rejects(store.request('/auth/reauth', { method: 'POST' }), { code: 'INVALID_CREDENTIALS' });
+  assert.equal(store.getState().status, 'signedIn');
+});
