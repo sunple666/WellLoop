@@ -17,8 +17,8 @@ export interface Preferences {
   reminderLimit: number;
   quietHours: QuietHours | null;
 }
-export interface PutGoalRequest { goalCode: string; baseRevision: number }
-export type PutPreferencesRequest = Omit<Preferences, 'revision'> & { baseRevision: number };
+export interface PutGoalRequest { goalCode: string; baseRevision: number; dataGeneration?: number }
+export type PutPreferencesRequest = Omit<Preferences, 'revision'> & { baseRevision: number; dataGeneration?: number };
 export interface GoalResult { goal: Goal | null }
 export interface PreferencesResult { preferences: Preferences | null }
 export interface SettingsContext extends GoalResult, PreferencesResult { dataGeneration: number }

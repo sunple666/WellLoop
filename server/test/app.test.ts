@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { app } from '../src/app.ts';
+import { createApp } from '../src/app.ts';
+import { openDatabase } from '../src/db/database.ts';
 
 test('HTTP health and error contract', async () => {
-  const server = app.listen(0, '127.0.0.1');
+  const db = openDatabase(':memory:');
+  const server = createApp(db).listen(0, '127.0.0.1');
   try {
     await once(server, 'listening');
     const address = server.address();
@@ -23,5 +25,6 @@ test('HTTP health and error contract', async () => {
     assert.equal((await invalid.json()).error.code, 'INVALID_JSON');
   } finally {
     await new Promise<void>((resolve, reject) => server.close(e => e ? reject(e) : resolve()));
+    db.close();
   }
 });

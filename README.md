@@ -2,7 +2,7 @@
 
 面向青年健康习惯的移动端助手：计划、记录、复盘、受控调整与撤销。
 
-当前阶段：开发基础工程。已提供四导航 App 占位页、后端健康检查、共享类型和协作规范。账户、数据库持久化、业务接口、通知、同步、Agent 均未实现，不包含健康建议种子数据或演示账号。
+当前 `integration/cd` 分支在 C01—C05 基础上接入 D 的内容库、正式计划/实例、初始 Agent（规则降级）、问责事件、反馈读取与清理钩子；M1 主流程已用真实 SQLite 跑通。真实模型、M2 路由、手机端和通知重排尚待联调。见 [C01—C04 交接](docs/handoffs/C01-C03.md)、[D 角色交接](docs/d-handoff.md)、[C05 验证](evaluation/C05.md) 和 [C06 部署准备](docs/C06.md)。
 
 **组员开工先读 [团队开工与交接](docs/start-here.md)**，再按 [任务清单](docs/tasks.md) 认领编号任务。该入口包含第一天安排、公共文件负责人、接口依赖和联调顺序。
 
@@ -42,9 +42,12 @@ npm run dev:mobile
 - [详细开发分工](docs/development-plan.md)
 - [架构与设计基线](docs/architecture.md)
 - [接口契约与实现状态](docs/api-contract.md)
+- [D 模块实现与交接](docs/d-implementation.md)
+- [D 角色交接清单](docs/d-handoff.md)
 - [协作规范](CONTRIBUTING.md)
 - [首轮任务清单](docs/tasks.md)
 - [验证与评估](evaluation/README.md)
+- [D Agent 评估用例](evaluation/d-agent-cases.md)
 - [开工前检查与剩余事项](docs/readiness-review.md)
 
 ## 检查
@@ -54,6 +57,7 @@ npm run typecheck
 npm run lint
 npm test
 npm run build:server
+npm run test:c05
 ```
 
 CI 检查共享类型、手机端/后端类型、健康检查/错误返回测试及后端构建；不代表 Android 真机和业务已验收。
