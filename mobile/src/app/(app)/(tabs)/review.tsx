@@ -11,7 +11,10 @@
  */
 import { useCallback, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
-import type { ReasonCode } from '@wellloop/contracts/types';
+import { Text, View } from 'react-native';
+import { ProgressRing } from '../../../components/Illustration';
+import { colors, ui } from '../../../components/ui';
+import type { ReasonCode, WeekStats } from '@wellloop/contracts/types';
 import {
   ApiError,
   confirmBarriers,
@@ -36,7 +39,6 @@ import {
   statusIcon,
 } from '../../../features/b/components/ui';
 import {
-  formatCompletionRate,
   hasCorrectableHypothesis,
   sampleTier,
   type SampleTier,
@@ -55,6 +57,42 @@ import {
 
 const REASON_CODES: ReasonCode[] = ['time_conflict', 'too_tired', 'forgot', 'unsuitable', 'other'];
 const ADJUSTMENT_SCOPE = 'adjustment-decision';
+
+function WeekChart({ stats }: { stats: WeekStats }) {
+  const { completionRate, validRecordCount, completedCount, dueCount, reasonCounts } = stats;
+  const total = reasonCounts.reduce((sum, reason) => sum + reason.count, 0);
+  return <>
+    <View style={[ui.row, { backgroundColor: colors.primary, borderRadius: 22, padding: 20, gap: 16 }]}>
+      <ProgressRing value={completionRate} size={102} label={completionRate === null ? '暂无到期行动' : '完成率 ' + Math.round(completionRate*100)+'%'} />
+      <View style={{ flex: 1, gap: 6 }}>
+        <Text style={{ color: colors.lime, fontWeight: '600', fontSize: 15 }}>本周完成率</Text>
+        <Text style={{ color: '#FFF', fontSize: 21, fontWeight: '800' }}>{dueCount ? '完成 ' + completedCount + ' / ' + dueCount + ' 项' : '暂无到期行动'}</Text>
+        <Text style={{ color: '#F1F8EA', lineHeight: 21 }}>已记录 {validRecordCount} 项行动</Text>
+      </View>
+    </View>
+    <Card title="已到期行动">
+      <View style={{ flexDirection: 'row', height: 16, backgroundColor: '#EDF0EA', borderRadius: 8, overflow: 'hidden' }}>
+        {!!dueCount && <>
+          <View style={{ backgroundColor: colors.primary, flex: completedCount }} />
+          <View style={{ backgroundColor: '#ECB763', flex: dueCount - completedCount }} />
+        </>}
+      </View>
+      <View style={[ui.row, { flexWrap: 'wrap' }]}>
+        <Text style={ui.copy}><Text style={{ color: colors.primary }}>● </Text> 已完成 {completedCount}</Text>
+        <Text style={ui.copy}><Text style={{ color: '#96600B' }}>◆ </Text> 未完成 {dueCount - completedCount}</Text>
+      </View>
+      <Text style={ui.copy}>完成率只统计已到期的行动。提前完成的行动会在到期后计入。</Text>
+    </Card>
+    {total > 0 && <Card title="跳过原因">
+      {reasonCounts.map(item => <View key={item.reasonCode} style={{gap: 7}}>
+        <KeyValue label={reasonCodeLabels[item.reasonCode] ?? item.reasonCode} value={item.count + ' 次'} />
+        <View style={{ height: 9, backgroundColor: '#EDF0EA', borderRadius: 6 }}>
+          <View style={{ height: 9, backgroundColor: colors.accent, borderRadius: 6, width: `${100*item.count/total}%` }} />
+        </View>
+      </View>)}
+    </Card>}
+  </>;
+}
 
 export default function ReviewScreen() {
   const router = useRouter();
@@ -214,49 +252,26 @@ export default function ReviewScreen() {
 
   return (
     <Screen
-      title="复盘与调整"
+      title="本周复盘"
       subtitle={review ? '本周从 ' + review.stats.weekStart + ' 开始 · ' + review.stats.timezone : undefined}
       demo={isDemoMode()}
       loading={loading}
       error={error}
       onRetry={load}
     >
-      {statsUnavailable ? (
-        <StateLine tone="warning" icon={statusIcon.degraded} text="本周统计来自已同步的记录，智能解读和调整建议暂未开放。" />
-      ) : null}
-
       {review ? (
         <>
-          <Card title="事实与统计">
-            <KeyValue label="已到期" value={String(review.stats.dueCount)} />
-            <KeyValue label="到期且已完成" value={String(review.stats.completedCount)} />
-            <KeyValue label="完成率" value={formatCompletionRate(review.stats.completionRate)} />
-            <KeyValue label="已记录行动" value={String(review.stats.validRecordCount)} />
-            <StateLine tone="info" icon="i" text="完成率只统计已到期的行动，提前完成的行动会在到期后计入。" />
-            {review.stats.reasonCounts.length > 0 ? (
-              <SectionTitle>原因分布</SectionTitle>
-            ) : null}
-            {review.stats.reasonCounts.map((item) => (
-              <KeyValue
-                key={item.reasonCode}
-                label={reasonCodeLabels[item.reasonCode] ?? item.reasonCode}
-                value={`${item.count} 次`}
-              />
-            ))}
-          </Card>
-
-          {tier === 'none' ? (
-            <StateLine
-              tone="info"
-              icon={statusIcon.empty}
-              text="暂无记录：不展示完成率与障碍结论，可在今日页完成一次行动后再查看"
-            />
-          ) : null}
+          <WeekChart stats={review.stats} />
+          {tier === 'none' && <Card title="本周还没有记录">
+            <Text style={ui.copy}>完成、推迟或跳过一项行动后，就能在这里看到记录。</Text>
+            <Button label="查看今日行动" onPress={() => router.navigate('/')} />
+          </Card>}
+          {statsUnavailable && tier !== 'none' && <Text style={ui.copy}>以上为已同步记录的统计。智能解读和调整建议暂未开放。</Text>}
           {tier === 'observation' ? (
             <StateLine
               tone="info"
               icon={statusIcon.info ?? 'i'}
-              text={`仅 ${review.stats.validRecordCount} 条有效记录：只展示观察，不产生确定归因`}
+              text={`仅 ${review.stats.validRecordCount} 条记录，继续记录后再观察规律`}
             />
           ) : null}
           {tier === 'analysis' && !statsUnavailable ? (

@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
-import { TextInput } from 'react-native';
+import { Text, View, TextInput } from 'react-native';
 import { useRouter, useFocusEffect } from 'expo-router';
 import type { CleanupProof, CleanupScope } from '@wellloop/contracts/types';
+import { colors, ui } from '../../../components/ui';
 import { clearSession } from '../../../lib/use-session';
 import { AccountSection } from '../../../features/account/AccountSection';
 import { useToday } from '../../../features/today/TodayProvider';
@@ -9,7 +10,7 @@ import { supported } from '../../../features/today/notifications';
 import {
   ApiError, cleanupStatus, submitCleanup, fetchDataSummary, isDemoMode, reauthenticate,
 } from '../../../features/b/api';
-import { Button, Card, ChoiceGroup, KeyValue, Screen, SectionTitle, StateLine, statusIcon } from '../../../features/b/components/ui';
+import { Button, Card, ChoiceGroup, KeyValue, Screen, StateLine, statusIcon } from '../../../features/b/components/ui';
 import type { DataSummary } from '../../../features/b/viewmodels';
 
 export default function ProfileScreen() {
@@ -18,6 +19,7 @@ export default function ProfileScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [summary, setSummary] = useState<DataSummary | null>(null);
+  const [manage, setManage] = useState(false);
   const [pending, setPending] = useState<CleanupScope | null>(null);
   const [password, setPassword] = useState('');
   const [proof, setProof] = useState<CleanupProof | null>(null);
@@ -46,6 +48,7 @@ export default function ProfileScreen() {
     setProof(null);
     setPassword('');
     setPending(null);
+    setManage(false);
     setActionError(null);
     setSubmitted(false);
   }
@@ -109,49 +112,40 @@ export default function ProfileScreen() {
       onRetry={reload}
     >
       <AccountSection />
+      <Card title="我的计划">
+        {summary && <>
+          <KeyValue label="当前目标" value={summary.goalCode ? state.goalTitle ?? '已选择' : '未设置'} />
+          <KeyValue label="计划状态" value={summary.planVersion ? state.today?.plan?.status === 'paused' ? '已暂停' : '已确认' : '尚未确认'} />
+          <KeyValue label="累计记录" value={summary.recordCount + ' 项'} />
+          {summary.preferences && <KeyValue label="时区" value={summary.preferences.timezone} />}
+        </>}
+        <Button label="目标与偏好" variant="secondary" onPress={() => router.push('/settings')} />
+        {!summary?.planVersion && summary?.goalCode && summary.preferences &&
+          <Button label="预览初始计划" onPress={() => router.push('/draft')} />}
+        {isDemoMode() && <>
+          <Button label="自主权" variant="secondary" onPress={() => router.push('/autonomy')} />
+          <Button label="变更与撤销" variant="secondary" onPress={() => router.push('/change')} />
+        </>}
+      </Card>
       <Card title="行动提醒">
         <StateLine icon="i" text={supported ? reminderStatus : '可在 Android 设备上开启本地提醒。'} />
         {state.preferences && <KeyValue label="每日上限" value={state.preferences.reminderLimit + ' 次'} />}
         {state.preferences?.quietHours && <KeyValue label="免打扰" value={state.preferences.quietHours.start + '–' + state.preferences.quietHours.end} />}
         {supported && <Button label={enabled ? '关闭本机提醒' : '开启本机提醒'} onPress={toggleReminders} />}
       </Card>
-      <Card title="计划管理">
-        <Button label="目标与偏好" variant="secondary" onPress={() => router.push('/settings')} />
-        {!summary?.planVersion && summary?.goalCode && summary.preferences &&
-          <Button label="初始计划草案" variant="secondary" onPress={() => router.push('/draft')} />}
-        {isDemoMode() ? <>
-          <Button label="自主权" variant="secondary" onPress={() => router.push('/autonomy')} />
-          <Button label="变更与撤销" variant="secondary" onPress={() => router.push('/change')} />
-        </> : <StateLine tone="neutral" icon="i" text="自主权设置和计划撤销暂未开放。" />}
-      </Card>
-
-      <Card title="个人数据">
-        {summary ? (
-          <>
-            <KeyValue label="当前目标" value={summary.goalCode ? state.goalTitle ?? summary.goalCode : '未设置'} />
-            <KeyValue
-              label="偏好"
-              value={summary.preferences
-                ? `${summary.preferences.timezone} · 可用时段 ${summary.preferences.availableSlotsCount} 个 · 提醒上限 ${summary.preferences.reminderLimit}`
-                : '未设置'}
-            />
-            <KeyValue label="有效记录数" value={String(summary.recordCount)} />
-            <KeyValue label="计划版本" value={summary.planVersion ? `v${summary.planVersion}` : '无'} />
-
-          </>
-        ) : (
-          <StateLine tone="neutral" icon={statusIcon.empty} text="暂无个人数据概览" />
-        )}
-      </Card>
-
-      {!isDemoMode() && summary && !submitted && (!pending ? (
+      {!isDemoMode() && summary && !submitted && <View style={{ gap: 10, paddingTop: 12, borderTopWidth: 1, borderColor: colors.border }}>
+        <Text style={ui.section}>数据与隐私</Text>
+        <Text style={ui.copy}>清除记录和删除账户都需要再次验证密码。操作完成后无法恢复。</Text>
+        {!pending && <Button label={manage ? '收起管理选项' : '管理个人数据'} variant="secondary" onPress={() => setManage(!manage)} />}
+      </View>}
+      {!isDemoMode() && summary && !submitted && manage && (!pending ? (
         <Card title="清除与删除">
-          <SectionTitle>清除范围</SectionTitle>
+          <Text style={{ color: colors.danger, fontWeight: '600' }}>仅选择操作不会删除数据</Text>
           <ChoiceGroup
             label="选择操作"
             options={[
               { value: 'goal', label: '清除目标' },
-              { value: 'preferences', label: '清除必要偏好' },
+              { value: 'preferences', label: '清除时间偏好' },
               { value: 'records', label: '清除行动记录' },
               { value: 'all', label: '整体清除' },
               { value: 'account', label: '删除账户（不可恢复）' },
@@ -186,29 +180,20 @@ export default function ProfileScreen() {
                 onChangeText={setPassword}
                 secureTextEntry
                 placeholder="输入账户密码进行身份复核"
-                style={{
-                  borderWidth: 1,
-                  borderColor: '#8B9A90',
-                  borderRadius: 8,
-                  minHeight: 48,
-                  padding: 10,
-                  fontSize: 16,
-                  color: '#1F2A24',
-                  backgroundColor: '#FFFFFF',
-                }}
+                style={ui.field}
               />
-              <Button label="身份复核" onPress={handleReauth} loading={busy} />
+              <Button label="验证密码" disabled={!password} onPress={handleReauth} loading={busy} />
             </>
           ) : (
             <StateLine tone="success" icon={statusIcon.success} text="身份复核通过" />
           )}
           <Button label="取消" variant="secondary" disabled={busy} onPress={cancelPending} />
-          <Button
+          {proof && <Button
             label={busy ? '提交中…' : pending === 'account' ? '确认删除账户' : '确认执行清除'}
             variant="danger"
             onPress={() => handleExecute(false)}
-            loading={busy} disabled={!proof}
-          />
+            loading={busy}
+          />}
         </Card>
       ))}
       {submitted && <Card title="查询清理状态">

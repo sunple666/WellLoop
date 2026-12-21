@@ -2,6 +2,10 @@
 
 Expo SDK 58 官方模板，Router 依赖通过 expo install 解析。尚未进行 Android 真机验收。
 
+## 2026-12-21 移动端界面与图表
+
+通过 Expo 安装 react-native-svg 15.16.0，用于本地插画与进度环。按 SDK 58 要求更新 expo、expo-router 和 expo-notifications 的补丁版本。Expo Doctor 20/20、类型检查、Lint 和 Android JS 资源导出均通过。npm 报告 6 项中等级别告警，涉及 minimatch 和 css-what 依赖链。未使用会跨主版本降级的强制修复。
+
 ## 2026-12-16 移动端离线记录、提醒与 Web 预览
 
 新增 SQLite、通知、网络状态和 Web 运行依赖，按 SDK 58 对齐 Expo、Router、StatusBar、React Native 和 Screens。Expo Doctor 20/20 通过，移动端 10 个测试、类型检查、Lint 和 Android JS 资源导出通过。npm 仍报告 3 个中等级别告警。手机 SQLite 重启恢复和系统通知送达待实机验证。

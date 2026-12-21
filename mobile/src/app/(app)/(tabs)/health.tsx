@@ -5,6 +5,8 @@
  * - 完整来源详情后置，不伪装可用。
  */
 import { useEffect, useState } from 'react';
+import { Pressable, Text, View } from 'react-native';
+import { colors, ui } from '../../../components/ui';
 import type { Topic, HealthContent } from '@wellloop/contracts/types';
 import {
   fetchHealthCatalog,
@@ -13,7 +15,6 @@ import {
 import {
   Button,
   Card,
-  ChoiceGroup,
   Screen,
   SourceLine,
   StateLine,
@@ -76,28 +77,32 @@ export default function HealthScreen() {
       onRetry={() => void load()}
     >
 
-      <ChoiceGroup
-        label="按主题筛选"
-        options={[
-          { value: '', label: '全部主题' },
-          ...topics.map((topic) => ({ value: topic.code, label: topic.title })),
-        ]}
-        value={selectedTopic ?? ''}
-        onChange={(value) => setSelectedTopic(value === '' ? null : value)}
-      />
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {[{code: '', title: '全部'},...topics].map(topic => {
+          const selected = (selectedTopic ?? '') === topic.code;
+          return <Pressable key={topic.code} accessibilityRole="button" accessibilityState={{selected}}
+            onPress={() => { setSelectedTopic(topic.code || null); setDetail(null); }}
+            style={{ minHeight: 48, justifyContent: 'center', paddingHorizontal: 12, borderRadius: 24, backgroundColor: selected ? colors.primary : colors.mint }}>
+            <Text style={{ fontWeight: '600', color: selected ? '#FFF' : colors.primary }}>{topic.title}</Text>
+          </Pressable>;
+        })}
+      </View>
 
       {loading || error ? null : visibleItems.length === 0 ? (
         <Card title="暂无审核内容">
           <StateLine
             tone="info"
             icon={statusIcon.empty}
-            text="当前主题下没有审核通过的内容。请返回列表选择其他主题，不使用无来源生成内容替代。"
+            text="这里暂时没有审核通过的内容，可以看看其他主题。"
           />
           <Button label="返回全部主题" variant="secondary" onPress={() => setSelectedTopic(null)} />
         </Card>
       ) : (
         visibleItems.map((item) => (
-          <Card key={item.id} title={item.title}>
+          <Card key={item.id}>
+            <Text style={{ color: colors.accent, fontWeight: '700' }}>{topics.find(topic => topic.code === item.topicCode)?.title}</Text>
+            <Text style={ui.section}>{item.title}</Text>
+            {detail?.id === item.id && <Text style={[ui.copy, {color: colors.text}]}>{item.body}</Text>}
             <SourceLine
               title={item.source.title}
               version={item.version}
@@ -106,12 +111,6 @@ export default function HealthScreen() {
             />
             {detail?.id === item.id ? (
               <>
-                <StateLine tone="info" icon="i" text={item.body} />
-                <StateLine
-                  tone="warning"
-                  icon="!"
-                  text="完整来源详情与版本历史尚未实现（后置范围）。"
-                />
                 <Button label="收起" variant="secondary" onPress={() => setDetail(null)} />
               </>
             ) : (

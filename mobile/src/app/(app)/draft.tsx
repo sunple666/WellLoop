@@ -4,7 +4,9 @@
  * - 生成 / 关闭 / 返回均不自动确认；重复点击沿用同一 requestId。
  * - 失败保留草案；结果未知（网络失败/超时）按 requestId 查询，不自行判定失败后重建请求。
  */
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Text, View } from 'react-native';
+import { ui, colors } from '../../components/ui';
 import { useRouter } from 'expo-router';
 import type { Draft, Plan } from '@wellloop/contracts/types';
 import {
@@ -17,9 +19,7 @@ import {
 import {
   Button,
   Card,
-  KeyValue,
   Screen,
-  SectionTitle,
   SourceLine,
   StateLine,
   statusIcon,
@@ -41,7 +41,14 @@ export default function DraftScreen() {
   const [notice, setNotice] = useState<string | null>(null);
   const [confirmedPlan, setConfirmedPlan] = useState<Plan | null>(null);
   const [requestId, setRequestId] = useState<string | null>(null);
-  const dismissed = useRef(false);
+  const started = useRef(false);
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [querying, setQuerying] = useState(false);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void handleGenerate();
+  }, []);
 
   function accept(plan: Plan) {
     setConfirmedPlan(plan);
@@ -50,13 +57,14 @@ export default function DraftScreen() {
 
   async function handleGenerate() {
     setGenerating(true);
+    setExpanded(null);
     setError(null);
     setNotice(null);
     try {
       const generated = await generateInitialPlan();
       setDraft(generated);
       setRequestId(null);
-      setNotice('请核对行动安排，确认后才会生效。');
+
     } catch (e) {
       setError(e instanceof Error ? e.message : '生成失败');
     } finally {
@@ -65,7 +73,7 @@ export default function DraftScreen() {
   }
 
   async function handleConfirm() {
-    if (!draft || confirming || confirmedPlan || dismissed.current) return;
+    if (!draft || confirming || confirmedPlan || generating || querying) return;
     const id = requestId ?? randomUUID();
     setRequestId(id);
     setConfirming(true);
@@ -78,22 +86,22 @@ export default function DraftScreen() {
         dataGeneration: draft.dataGeneration,
       });
       accept(plan);
-      setNotice(`计划已确认并生效，版本 v${plan.version}；请查看今日安排`);
+
 
     } catch (e) {
       if (e instanceof ApiError && ['DRAFT_STALE', 'DRAFT_EXPIRED'].includes(e.code)) {
-        setError('草案已过时（设置、证据或内容发生变化），请重新生成并确认，不能覆盖新计划');
+        setError('计划已过期或设置有变化，请重新生成。');
       } else if (e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') {
-        setError('同一请求编号对应不同载荷，已拒绝；请重新生成草案');
+        setError('这份计划的确认信息不一致，请重新生成。');
       } else if (e instanceof ApiError && (e.code === 'NETWORK_ERROR' || e.code === 'INVALID_RESPONSE' || (e.status ?? 0) >= 500)) {
-        setNotice('结果未知：正在按 requestId 查询原提交结果，不会重复提交');
+        setNotice('正在核对上次提交的结果…');
         try {
           const plan = await fetchPlanRequest(id);
           if (plan) {
             accept(plan);
-            setNotice(`已按 requestId 查询到原结果，计划版本 v${plan.version}`);
+
           } else {
-            setNotice('暂未查到结果，请稍后重试查询；旧请求是否仍在服务端处理未知');
+            setNotice('暂未查到提交结果，请稍后再次查询。');
           }
         } catch (queryError) {
           setError(queryError instanceof Error ? queryError.message : '结果查询失败');
@@ -113,85 +121,64 @@ export default function DraftScreen() {
       return;
     }
     try {
+      setQuerying(true);
       const plan = await fetchPlanRequest(requestId);
       if (plan) {
         accept(plan);
-        setNotice(`已查到原结果：计划版本 v${plan.version}`);
+
       } else {
-        setNotice('结果未找到；这不代表旧网络请求已停止，重发请沿用同一编号和载荷');
+        setNotice('暂未查到结果，请稍后再次查询。');
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : '查询失败');
+    } finally {
+      setQuerying(false);
     }
   }
 
-  function handleDismiss() {
-    // 关闭 / 返回不改变草案状态，也不提交确认。
-    dismissed.current = true;
-    router.back();
-  }
-
-  return (
-    <Screen
-      title={confirmedPlan ? "确认成功" : "初始计划草案"}
-      subtitle={confirmedPlan ? undefined : "确认前计划不生效，也不会按草案发送提醒。"}
-      demo={isDemoMode()}
-    >
-      {!draft && error && <StateLine tone="error" icon="!" text={error} />}
-      {confirmedPlan ? <Card title="计划已生效">
-        <StateLine tone="success" icon={statusIcon.success} text={notice ?? '已保存计划'} />
+  if (confirmedPlan) {
+    return <Screen title="计划已生效" demo={isDemoMode()}>
+      <Card title="准备好开始了">
+        <Text style={ui.copy}>已按你选择的时间安排 {confirmedPlan.templates.length} 项行动，今天还没到时间的行动会显示在今日页。</Text>
         <Button label="查看今日行动" onPress={() => router.dismissTo('/')} />
-      </Card> : <>
-      {!draft ? (
-        <Card title="尚未生成草案">
-          <StateLine tone="info" icon={statusIcon.empty} text="完成目标与偏好后，可生成 3–7 个审核行动草案。" />
-          <Button label="生成初始草案" onPress={handleGenerate} loading={generating} />
-        </Card>
-      ) : (
-        <>
-          <StateLine
-            tone="warning"
-            icon={statusIcon.pending}
-            text="未生效：本页为草案，只有确认成功后才成为活动计划"
-          />
-          <Card title="草案概要">
-            <KeyValue label="输出来源" value={outputSourceLabels[draft.source] ?? draft.source} />
-            <KeyValue label="有效期至（本机时间）" value={new Date(draft.expiresAt).toLocaleString('zh-CN')} />
-          </Card>
-
-          <SectionTitle>行动安排（{draft.templates.length} 项）</SectionTitle>
-          {draft.templates.map((template, index) => (
-            <Card key={`${template.actionId}-${index}`} title={`${index + 1}. ${template.title}`}>
-              <KeyValue label="预计时长" value={minutesLabel(template.durationMinutes)} />
-              <KeyValue
-                label="时段"
-                value={`周${template.weekdays.map((day) => WEEKDAY_LABELS[day] ?? String(day)).join('、')} ${template.startTime}`}
-              />
-              <KeyValue label="选择理由" value={template.rationale} />
-              <SourceLine
-                title={template.source.title}
-                version={template.actionVersion}
-                reviewedAt={template.reviewedAt}
-                url={template.source.url}
-              />
-            </Card>
-          ))}
-
-          {error && <StateLine tone="error" icon="!" text={error} />}
-          {notice ? <StateLine tone="info" icon={statusIcon.processing} text={notice} /> : null}
-
-          <Button
-            label={confirming ? '提交确认中…' : '确认并生效'}
-            onPress={handleConfirm}
-            loading={confirming || generating}
-            accessibilityHint="使用同一请求编号提交；提交期间不会重复创建请求"
-          />
-          {requestId && <Button label="查询确认结果" variant="secondary" onPress={handleQueryResult} />}
-          {error && <Button label="重新生成草案" variant="secondary" loading={generating} onPress={handleGenerate} />}
-          <Button label="关闭（不确认）" variant="secondary" onPress={handleDismiss} />
-        </>
-      )}
+      </Card>
+    </Screen>;
+  }
+  const busy = confirming || querying || generating;
+  return (
+    <Screen title="看看你的安排" subtitle="第 2 步，共 2 步 · 确认计划" demo={isDemoMode()} loading={generating}>
+      {draft && <>
+        <View style={{ gap: 10, backgroundColor: colors.primary, padding: 20, borderRadius: 20 }}>
+          <Text style={{ color: colors.lime, fontSize: 15, fontWeight: '700' }}>尚未生效 · {outputSourceLabels[draft.source]}</Text>
+          <Text style={{ fontSize: 23, color: '#FFF', fontWeight: '800' }}>{draft.templates.length} 项行动 · 合计 {draft.templates.reduce((n,item) => n + item.durationMinutes,0)} 分钟</Text>
+          <Text style={{ color: '#F2FBED', lineHeight: 21 }}>请在 {new Date(draft.expiresAt).toLocaleTimeString('zh-CN', {hour: '2-digit',minute: '2-digit',hour12: false})} 前确认（本机时间）。关闭不会启用计划或提醒。</Text>
+        </View>
+        {draft.templates.map(template => {
+          const open = expanded === template.actionId;
+          const days = template.weekdays.length === 7 ? '每天' : '周' + template.weekdays.map(day => WEEKDAY_LABELS[day]).join('、');
+          return <Card key={template.actionId}>
+            <View style={ui.row}>
+              <Text style={{ fontSize: 17, fontWeight: '700', color: colors.primary }}>{template.startTime}</Text>
+              <View style={{ flex: 1, gap: 4 }}>
+                <Text style={ui.section}>{template.title}</Text>
+                <Text style={ui.copy}>{days} · {minutesLabel(template.durationMinutes)}</Text>
+              </View>
+            </View>
+            {open && <>
+              <Text style={ui.copy}>{template.rationale}</Text>
+              <SourceLine title={template.source.title} version={template.actionVersion} reviewedAt={template.reviewedAt} url={template.source.url} />
+            </>}
+            <Button label={open ? '收起说明' : '查看理由与来源'} variant="secondary" onPress={() => setExpanded(open ? null : template.actionId)} />
+          </Card>;
+        })}
       </>}
+      {notice && !error && <StateLine tone="info" icon={statusIcon.info} text={notice} />}
+      {error && <StateLine tone="error" icon="!" text={error} />}
+      {draft && <Button label="确认并生效" loading={confirming} disabled={busy} onPress={handleConfirm} />}
+      {requestId && <Button label="查询确认结果" variant="secondary" loading={querying} disabled={busy} onPress={handleQueryResult} />}
+      {error && (!requestId || !notice) && <Button label="重新生成草案" variant="secondary" disabled={busy} onPress={handleGenerate} />}
+      <Button label="返回修改设置" variant="secondary" disabled={busy}
+        onPress={() => router.dismissTo('/settings')} />
     </Screen>
   );
 }

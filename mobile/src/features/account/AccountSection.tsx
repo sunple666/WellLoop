@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
-import { Text } from 'react-native';
-import { Button, Card, colors } from '../../components/ui';
+import { Text, View } from 'react-native';
+import { Button, Card, colors, ui } from '../../components/ui';
 import { ApiError, isPreview } from '../../lib/api';
 import { clearSession, request, useSession } from '../../lib/use-session';
 import { useToday } from '../today/TodayProvider';
@@ -38,7 +38,15 @@ export function AccountSection() {
 
   return (
     <Card>
-      <Text style={{ color: colors.text }}>{session.session.user.email}</Text>
+      <View style={ui.row}>
+        <View style={{ width: 48, height: 48, borderRadius: 24, backgroundColor: colors.mint, alignItems: 'center', justifyContent: 'center' }}>
+          <Text style={ui.title}>{session.session.user.email[0].toUpperCase()}</Text>
+        </View>
+        <View style={{flex: 1, gap: 3}}>
+          <Text style={ui.copy}>当前账户</Text>
+          <Text selectable style={{ fontSize: 16, color: colors.text, fontWeight: '700' }}>{session.session.user.email}</Text>
+        </View>
+      </View>
       {isPreview && <Text style={{ color: colors.muted }}>本机预览账号</Text>}
       {error !== '' && <Text accessibilityRole="alert" style={{ color: '#963523' }}>{error}</Text>}
       {confirmLoss && state.queue.length > 0 && <>

@@ -4,16 +4,17 @@
  * 无障碍：状态使用文字 + 图形符号双重编码；触控目标≥48dp；
  *        支持系统字体放大（allowFontScaling 默认开启）与屏幕阅读（accessibilityRole/Label）。
  */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import { colors } from '../theme';
+import { colors, ui } from '../../../components/ui';
 
 /** 状态图形符号：与文字并用，避免只靠颜色传达。 */
 export const statusIcon = {
@@ -52,6 +53,7 @@ export function Screen({
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.content}
+      keyboardShouldPersistTaps="handled"
       accessible={false}
     >
       <Text style={styles.h1} accessibilityRole="header">{title}</Text>
@@ -81,7 +83,7 @@ export function Screen({
       {error && onRetry ? (
         <Button label="重试" onPress={onRetry} variant="secondary" />
       ) : null}
-      {children}
+      {!loading && children}
     </ScrollView>
   );
 }
@@ -149,12 +151,15 @@ export function SourceLine({
   reviewedAt: string;
   url?: string;
 }) {
+  const [failed, setFailed] = useState(false);
   return (
-    <View style={styles.sourceBox} accessible accessibilityLabel={`来源 ${title}，版本 ${version}，审核日期 ${reviewedAt}`}>
-      <Text style={styles.sourceText}>来源：{title}</Text>
-      <Text style={styles.sourceText}>版本：{version}</Text>
-      <Text style={styles.sourceText}>审核日期：{formatDate(reviewedAt)}</Text>
-      {url ? <Text style={styles.sourceUrl}>{url}</Text> : null}
+    <View style={styles.sourceBox}>
+      <Text style={styles.sourceText}>审核于 {formatDate(reviewedAt)} · 版本 {version}</Text>
+      {url?.startsWith('https://') ? <Pressable accessibilityRole="link" style={{ minHeight: 48, justifyContent: 'center' }}
+        onPress={() => Linking.openURL(url).catch(() => setFailed(true))}>
+        <Text style={styles.sourceUrl}>{title} ↗</Text>
+        {failed && <Text selectable style={styles.sourceText}>{url}</Text>}
+      </Pressable> : <Text style={styles.sourceText}>{title}</Text>}
     </View>
   );
 }
@@ -197,7 +202,7 @@ export function Button({
       onPress={onPress}
       style={({ pressed }) => [
         styles.button,
-        { backgroundColor: background, borderColor: colors.primary },
+        { backgroundColor: background, borderColor: variant === 'secondary' ? colors.border : background },
         pressed && !disabled && !loading ? styles.pressed : null,
         disabled || loading ? styles.disabled : null,
       ]}
@@ -226,7 +231,7 @@ export function ChoiceGroup<T extends string>({
   disabled?: boolean;
 }) {
   return (
-    <View accessibilityLabel={label}>
+    <View style={{ gap: 8 }} accessibilityLabel={label}>
       <Text style={styles.fieldLabel}>{label}</Text>
       {options.map((option) => {
         const selected = value === option.value;
@@ -306,25 +311,18 @@ export function Divider() {
 
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.background },
-  content: { maxWidth: 600, width: '100%', alignSelf: 'center', flexGrow: 1, padding: 20, gap: 14 },
-  h1: { fontSize: 26, fontWeight: '700', color: colors.primary },
-  subtitle: { fontSize: 15, color: '#3A463F' },
+  content: { maxWidth: 600, width: '100%', alignSelf: 'center', flexGrow: 1, padding: 18, paddingBottom: 38, gap: 16 },
+  h1: { fontSize: 28, fontWeight: '800', color: colors.primary },
+  subtitle: { fontSize: 15, color: colors.muted, lineHeight: 23, marginTop: -6 },
   center: { alignItems: 'center', padding: 20, gap: 8 },
   body: { fontSize: 16, color: '#1F2A24' },
-  card: {
-    backgroundColor: colors.surface,
-    borderRadius: 14,
-    padding: 16,
-    gap: 10,
-    borderWidth: 1,
-    borderColor: '#D8E0D9',
-  },
+  card: ui.card,
   cardTitle: { fontSize: 18, fontWeight: '700', color: colors.primary },
   stateRow: {
     flexDirection: 'row',
     gap: 10,
     alignItems: 'center',
-    borderLeftWidth: 4,
+    borderLeftWidth: 3,
     paddingVertical: 10,
     paddingHorizontal: 12,
     backgroundColor: colors.surface,
@@ -332,20 +330,20 @@ const styles = StyleSheet.create({
   },
   stateIcon: { fontSize: 18, fontWeight: '700', minWidth: 20 },
   stateText: { flex: 1, fontSize: 15, lineHeight: 21 },
-  sourceBox: { gap: 2, paddingLeft: 10 },
+  sourceBox: { borderTopWidth: 1, borderColor: colors.border, paddingTop: 10 },
   sourceText: { fontSize: 14, color: '#334039' },
-  sourceUrl: { fontSize: 12, color: '#334039' },
+  sourceUrl: { fontSize: 14, lineHeight: 20, color: colors.primary, fontWeight: '600' },
   button: {
     minHeight: 48,
-    borderRadius: 10,
+    borderRadius: 14,
     borderWidth: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: 16,
+    paddingHorizontal: 12, paddingVertical: 10,
   },
   pressed: { opacity: 0.82 },
   disabled: { opacity: 0.5 },
-  buttonLabel: { fontSize: 16, fontWeight: '600' },
+  buttonLabel: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
   fieldLabel: { fontSize: 15, fontWeight: '600', color: '#1F2A24' },
   choice: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: '#C9D4CB', borderRadius: 10 },
   choiceSelected: { borderColor: colors.primary, backgroundColor: '#EDF4EF' },

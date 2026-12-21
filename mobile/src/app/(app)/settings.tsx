@@ -5,7 +5,9 @@
  * - 校验失败保留输入并给出明确反馈；自主权单独走 D 的 /autonomy，不被偏好接口覆盖。
  */
 import { useEffect, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { colors, ui } from '../../components/ui';
+import { useToday } from '../../features/today/TodayProvider';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import type { AvailableSlot, Topic, Goal, Preferences } from '@wellloop/contracts/types';
 import {
@@ -34,16 +36,20 @@ import {
 } from '../../features/b/rules';
 
 const WEEKDAYS = [1, 2, 3, 4, 5, 6, 7];
-const inputStyle = {
-  borderWidth: 1,
-  borderColor: '#8B9A90',
-  borderRadius: 8,
-  minHeight: 48,
-  padding: 10,
-  fontSize: 16,
-  color: '#1F2A24',
-  backgroundColor: '#FFFFFF',
-};
+const days = ['一', '二', '三', '四', '五', '六', '日'];
+
+function TimeRange({ disabled, label, start, end, onChange }: {
+  disabled: boolean; label: string; start: string; end: string;
+  onChange: (value: {start: string; end: string}) => void;
+}) {
+  return <View style={ui.row}>
+    <TextInput accessibilityLabel={label + '开始时间'} placeholder="08:00" style={[ui.field, { flex: 1, minWidth: 0, width: 0 }]}
+      editable={!disabled} maxLength={5} value={start} onChangeText={value => onChange({start: value, end})} />
+    <Text style={ui.copy}>至</Text>
+    <TextInput accessibilityLabel={label + '结束时间'} placeholder="09:00" style={[ui.field, { flex: 1, minWidth: 0, width: 0 }]}
+      editable={!disabled} maxLength={5} value={end} onChangeText={value => onChange({start, end: value})} />
+  </View>;
+}
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -63,14 +69,10 @@ export default function SettingsScreen() {
     reminderLimit: 2,
     quietHours: null,
   });
-  const [quietEnabled, setQuietEnabled] = useState(false);
-  const [quietStart, setQuietStart] = useState('22:00');
-  const [quietEnd, setQuietEnd] = useState('07:00');
-
-  const [savingGoal, setSavingGoal] = useState(false);
-  const [savingPrefs, setSavingPrefs] = useState(false);
+  const { store } = useToday();
+  const [saving, setSaving] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [notice, setNotice] = useState<string | null>(null);
+
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -104,11 +106,7 @@ export default function SettingsScreen() {
               ? { ...loadedPreferences.quietHours }
               : null,
           });
-          setQuietEnabled(loadedPreferences.quietHours !== null);
-          if (loadedPreferences.quietHours) {
-            setQuietStart(loadedPreferences.quietHours.start);
-            setQuietEnd(loadedPreferences.quietHours.end);
-          }
+
         }
       } catch (error) {
         if (active) setLoadError(error instanceof Error ? error.message : '加载失败');
@@ -143,221 +141,111 @@ export default function SettingsScreen() {
     updateDraft({ availableSlots: slots });
   }
 
-  async function handleSaveGoal() {
-    if (!goalCode) {
-      setFieldErrors((previous) => ({ ...previous, goalCode: '请选择一个主要目标主题' }));
-      return;
-    }
-    setSavingGoal(true);
-    setActionError(null);
-    setNotice(null);
-    try {
-      const saved = await saveGoal({ goalCode, dataGeneration: generation, baseRevision: goal?.revision ?? 0 });
-      setGoal(saved);
-      setNotice('目标已保存，请继续设置可用时段。');
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : '目标保存失败');
-    } finally {
-      setSavingGoal(false);
-    }
-  }
-
-  async function handleSavePreferences() {
+  async function preview() {
+    if (saving) return;
     const errors = validatePreferencesDraft(draft);
+    if (!goalCode) errors.goalCode = '请先选择一个目标';
     setFieldErrors(errors);
-    if (Object.keys(errors).length > 0) {
-      setActionError('存在校验错误，输入内容已保留，请修正后再保存');
+    if (Object.keys(errors).length || !goalCode) {
+      setActionError('请检查上方标红的设置后再保存。');
       return;
     }
-    setSavingPrefs(true);
+    setSaving(true);
     setActionError(null);
-    setNotice(null);
+    let savedGoal = false;
     try {
-      const saved = await savePreferences({ ...toPreferencesUpdate(draft, preferences?.revision ?? 0), dataGeneration: generation });
-      setPreferences(saved);
-      setNotice('偏好已保存，可继续预览计划。');
-    } catch (error) {
-      setActionError(error instanceof Error ? error.message : '偏好保存失败');
+      if (goal?.goalCode !== goalCode) {
+        const saved = await saveGoal({ goalCode, baseRevision: goal?.revision ?? 0, dataGeneration: generation });
+        setGoal(saved);
+        savedGoal = true;
+      }
+      const update = toPreferencesUpdate(draft, preferences?.revision ?? 0);
+      if (!preferences || JSON.stringify(update) !== JSON.stringify(toPreferencesUpdate(preferences, preferences.revision))) {
+        const saved = await savePreferences({ ...update, dataGeneration: generation });
+        setPreferences(saved);
+      }
+      if (!isDemoMode()) void store.sync(true);
+      router.push('/draft');
+    } catch (e) {
+      setActionError((savedGoal ? '目标已保存，偏好未保存。' : '') + (e instanceof Error ? e.message : '保存失败，请重试。'));
     } finally {
-      setSavingPrefs(false);
+      setSaving(false);
     }
   }
 
+  const selected = topics.find(item => item.code === goalCode);
+  const quiet = draft.quietHours;
+  const errorLine = (field: string) => fieldErrors[field] ?
+    <StateLine tone="error" icon={statusIcon.error} text={fieldErrors[field]} /> : null;
   return (
-    <Screen
-      title={activePlan ? "当前安排" : "设置行动时间"}
-      subtitle={activePlan ? undefined : "先保存一个目标，再保存偏好。确认计划后才会安排提醒。"}
-      demo={isDemoMode()}
-      loading={loading}
-      error={loadError}
-      onRetry={() => setRetry(value => value + 1)}
-    >
-      {activePlan && <StateLine tone="info" icon="i" text="已有正式计划，暂时只能查看设置。计划调整功能尚未开放。" />}
-      <View style={{ gap: 14 }} pointerEvents={activePlan ? "none" : "auto"}>
-      <Card title="主要目标">
-        {topics.length === 0 ? (
-          <StateLine
-            tone="warning"
-            icon={statusIcon.empty}
-            text="暂无审核通过的目标主题，不能使用自由文本目标；请稍后重试。"
-          />
-        ) : (
-          <ChoiceGroup
-            label="选择一个主要目标"
-            options={topics.map((topic) => ({ value: topic.code, label: topic.title }))}
-            value={goalCode}
-            onChange={(value) => {
-              setGoalCode(value);
-              setFieldErrors({});
-            }}
-          />
-        )}
-        {fieldErrors.goalCode ? (
-          <StateLine tone="error" icon={statusIcon.error} text={fieldErrors.goalCode} />
-        ) : null}
-        {goal && goal.goalCode === goalCode && <StateLine tone="success" icon={statusIcon.success} text="目标已保存" />}
-        <Button disabled={activePlan || loading || !!loadError} label="保存目标" onPress={handleSaveGoal} loading={savingGoal} />
-      </Card>
-
-      <Card title="时区与提醒">
-        <Text style={{ fontSize: 15 }}>时区（IANA 名称）</Text>
-        <TextInput
-          accessibilityLabel="时区"
-          value={draft.timezone}
-          onChangeText={(value) => updateDraft({ timezone: value })}
-          autoCapitalize="none"
-          style={inputStyle}
-        />
-        {fieldErrors.timezone ? (
-          <StateLine tone="error" icon={statusIcon.error} text={fieldErrors.timezone} />
-        ) : null}
-        <Text style={{ fontSize: 15 }}>每日提醒上限（0–10）</Text>
-        <TextInput
-          accessibilityLabel="提醒上限"
-          value={String(draft.reminderLimit)}
-          onChangeText={(value) => updateDraft({ reminderLimit: Number(value) })}
-          keyboardType="number-pad"
-          style={inputStyle}
-        />
-        {fieldErrors.reminderLimit ? (
-          <StateLine tone="error" icon={statusIcon.error} text={fieldErrors.reminderLimit} />
-        ) : null}
-      </Card>
-
-      <Card title="可用时段">
-        <Text>计划从确认后开始。想今天就看到行动，请选中今天，并把开始时间设在当前时间之后。</Text>
-        {draft.availableSlots.map((slot, index) => (
-          <View key={`slot-${index}`} style={{ gap: 6 }}>
-            <Text style={{ fontSize: 15, fontWeight: '600' }}>时段 {index + 1}</Text>
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-              {WEEKDAYS.map((day) => {
-                const selected = slot.weekdays.includes(day);
-                return (
-                  <Button
-                    key={day}
-                    label={`${selected ? '✓' : '○'} 周${'一二三四五六日'[day-1]}`}
-                    variant={selected ? 'primary' : 'secondary'}
-                    onPress={() => toggleWeekday(index, day)}
-                  />
-                );
-              })}
-            </View>
-            <TextInput
-              accessibilityLabel={`时段 ${index + 1} 开始时间`}
-              value={slot.start}
-              onChangeText={(value) => updateSlot(index, { start: value })}
-              placeholder="HH:mm"
-              style={inputStyle}
-            />
-            <TextInput
-              accessibilityLabel={`时段 ${index + 1} 结束时间`}
-              value={slot.end}
-              onChangeText={(value) => updateSlot(index, { end: value })}
-              placeholder="HH:mm"
-              style={inputStyle}
-            />
-            <Button
-              label="删除该时段"
-              variant="secondary"
-              onPress={() => updateDraft({ availableSlots: draft.availableSlots.filter((_, i) => i !== index) })}
-            />
+    <Screen title={activePlan ? '当前安排' : '你的习惯计划'}
+      subtitle={activePlan ? '计划已生效，目前可查看已保存的设置。' : '第 1 步，共 2 步 · 选择目标和时间'}
+      demo={isDemoMode()} loading={loading} error={loadError} onRetry={() => setRetry(value => value + 1)}>
+      {!loadError && (activePlan ? <>
+        <Card title={selected?.title ?? '我的目标'}>
+          {draft.availableSlots.map((slot, i) =>
+            <KeyValue key={i} label={slot.weekdays.length === 7 ? '每天' : '周' + slot.weekdays.map(day => days[day-1]).join('、')}
+              value={slot.start + ' – ' + slot.end} />)}
+          <KeyValue label="时区" value={draft.timezone} />
+          <KeyValue label="每日提醒上限" value={draft.reminderLimit + ' 次'} />
+          <KeyValue label="免打扰" value={quiet ? quiet.start + ' – ' + quiet.end : '未开启'} />
+        </Card>
+        <Button label="返回今日" onPress={() => router.dismissTo('/')} />
+      </> : <>
+        <Card title="想从哪件事开始？">
+          {topics.length ? <ChoiceGroup label="选一个主要目标" disabled={saving}
+            options={topics.map(topic => ({ value: topic.code, label: topic.title }))}
+            value={goalCode} onChange={value => { setGoalCode(value); setActionError(null); setFieldErrors({}); }} />
+            : <StateLine tone="warning" icon="!" text="暂无可选目标，请稍后再试。" />}
+          {errorLine('goalCode')}
+        </Card>
+        <Card title="什么时候有空？">
+          <Text style={ui.copy}>只安排确认之后的行动。想今天开始，请选中今天和稍后的时段。</Text>
+          {draft.availableSlots.map((slot, index) =>
+            <View key={index} style={{ gap: 10 }}>
+              <Text style={{ color: colors.primary, fontWeight: '700' }}>时段 {index+1} · 每周重复</Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
+                {WEEKDAYS.map(day => {
+                  const checked = slot.weekdays.includes(day);
+                  return <Pressable key={day} accessibilityRole="checkbox" accessibilityLabel={'周' + days[day-1]}
+                    accessibilityState={{ checked, disabled: saving }} disabled={saving} onPress={() => toggleWeekday(index,day)}
+                    style={{ flexGrow: 1, minWidth: 48, minHeight: 48, alignItems: 'center', justifyContent: 'center',
+                      borderRadius: 12, backgroundColor: checked ? colors.primary : colors.mint }}>
+                    <Text style={{ fontWeight: '600', color: checked ? '#FFF' : colors.primary }}>{checked ? '✓ ' : ''}周{days[day-1]}</Text>
+                  </Pressable>;
+                })}
+              </View>
+              <TimeRange disabled={saving} label={'时段 ' + (index+1) + ' '} start={slot.start} end={slot.end} onChange={value => updateSlot(index,value)} />
+              {draft.availableSlots.length > 1 && <Button label="删除这个时段" variant="secondary" disabled={saving}
+                onPress={() => updateDraft({ availableSlots: draft.availableSlots.filter((_,i) => i !== index) })} />}
+            </View>)}
+          {errorLine('availableSlots')}
+          <Button label="＋ 添加时段" variant="secondary" disabled={saving}
+            onPress={() => updateDraft({ availableSlots: [...draft.availableSlots, { weekdays: [...WEEKDAYS], start: '08:00', end: '09:00' }] })} />
+        </Card>
+        <Card title="提醒与时区">
+          <View style={ui.row}>
+            <Text style={[ui.copy,{flex:1}]}>每天最多提醒</Text>
+            <Button label="−" variant="secondary" disabled={saving || draft.reminderLimit === 0}
+              onPress={() => updateDraft({reminderLimit: draft.reminderLimit - 1})} />
+            <Text accessibilityLiveRegion="polite" style={ui.section}>{draft.reminderLimit} 次</Text>
+            <Button label="＋" variant="secondary" disabled={saving || draft.reminderLimit === 10}
+              onPress={() => updateDraft({reminderLimit: draft.reminderLimit + 1})} />
           </View>
-        ))}
-        <Button
-          label="添加时段"
-          variant="secondary"
-          onPress={() =>
-            updateDraft({
-              availableSlots: [
-                ...draft.availableSlots,
-                { weekdays: [1, 2, 3, 4, 5], start: '18:00', end: '19:00' },
-              ],
-            })
-          }
-        />
-        {fieldErrors.availableSlots ? (
-          <StateLine tone="error" icon={statusIcon.error} text={fieldErrors.availableSlots} />
-        ) : null}
-      </Card>
-
-      <Card title="免打扰（可跨午夜）">
-        <ToggleRow
-          label="启用免打扰"
-          value={quietEnabled}
-          canEnable
-          onChange={(enabled) => {
-            setQuietEnabled(enabled);
-            setActionError(null);
-            if (enabled) {
-              const quietHours = { start: quietStart, end: quietEnd };
-              setDraft((previous) => ({ ...previous, quietHours }));
-            } else {
-              setDraft((previous) => ({ ...previous, quietHours: null }));
-            }
-          }}
-        />
-        {quietEnabled ? (
-          <>
-            <TextInput
-              accessibilityLabel="免打扰开始时间"
-              value={quietStart}
-              onChangeText={(value) => {
-                setQuietStart(value);
-                setDraft((previous) => ({ ...previous, quietHours: { start: value, end: quietEnd } }));
-              }}
-              placeholder="HH:mm"
-              style={inputStyle}
-            />
-            <TextInput
-              accessibilityLabel="免打扰结束时间"
-              value={quietEnd}
-              onChangeText={(value) => {
-                setQuietEnd(value);
-                setDraft((previous) => ({ ...previous, quietHours: { start: quietStart, end: value } }));
-              }}
-              placeholder="HH:mm"
-              style={inputStyle}
-            />
-          </>
-        ) : null}
-        {fieldErrors.quietHours ? (
-          <StateLine tone="error" icon={statusIcon.error} text={fieldErrors.quietHours} />
-        ) : null}
-      </Card>
-
-      <Button disabled={activePlan || loading || !!loadError} label="保存偏好" onPress={handleSavePreferences} loading={savingPrefs} />
-      </View>
-      {actionError ? <StateLine tone="error" icon={statusIcon.error} text={actionError} /> : null}
-      {notice ? <StateLine tone="success" icon={statusIcon.success} text={notice} /> : null}
-
-      {!activePlan && goal && preferences && <Button label="下一步，预览计划"
-        disabled={savingGoal || savingPrefs || goalCode !== goal.goalCode ||
-          JSON.stringify(toPreferencesUpdate(draft, preferences.revision)) !== JSON.stringify(toPreferencesUpdate(preferences, preferences.revision))}
-        onPress={() => router.push('/draft')} />}
-      {isDemoMode() && <Card title="自主权（单独设置）">
-        <KeyValue label="当前策略" value="在“我的 → 自主权”查看" />
-        <Button label="前往自主权设置" variant="secondary" onPress={() => router.push('/autonomy')} />
-      </Card>}
+          <ToggleRow label="开启免打扰" value={!!quiet}
+            onChange={on => updateDraft({quietHours: on ? {start: '22:00',end: '07:00'} : null})} />
+          {quiet && <TimeRange disabled={saving} label="免打扰" start={quiet.start} end={quiet.end}
+            onChange={value => updateDraft({quietHours: value})} />}
+          {errorLine('quietHours')}
+          <Text style={ui.copy}>时区</Text>
+          <TextInput style={ui.field} editable={!saving} accessibilityLabel="时区" autoCapitalize="none" value={draft.timezone}
+            onChangeText={timezone => updateDraft({timezone})} />
+          {errorLine('timezone')}
+        </Card>
+        {actionError && <StateLine tone="error" icon="!" text={actionError} />}
+        <Button label="保存并预览计划" loading={saving} disabled={!topics.length} onPress={preview} />
+        <Text style={ui.copy}>这会保存目标和偏好。下一步确认后，计划才会生效。</Text>
+      </>)}
     </Screen>
   );
 }
