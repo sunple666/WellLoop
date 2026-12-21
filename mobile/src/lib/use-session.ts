@@ -2,15 +2,13 @@ import * as SecureStore from 'expo-secure-store';
 import { useEffect, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 import { isPreview } from './api';
-import { createSessionStore, isSession, type Session } from './session';
+import { createSessionStore, isSession } from './session';
 
 const key = isPreview ? 'wellloop.preview.session' : 'wellloop.session';
-let webSession: Session | null = null;
 
 const store = createSessionStore({
   async read() {
-    if (Platform.OS === 'web') return webSession;
-    const raw = await SecureStore.getItemAsync(key);
+    const raw = Platform.OS === 'web' ? sessionStorage.getItem(key) : await SecureStore.getItemAsync(key);
     if (raw === null) return null;
     let value: unknown;
     try {
@@ -19,15 +17,16 @@ const store = createSessionStore({
       // Unusable credentials must not survive startup.
     }
     if (isSession(value)) return value;
-    await SecureStore.deleteItemAsync(key);
+    if (Platform.OS === 'web') sessionStorage.removeItem(key);
+    else await SecureStore.deleteItemAsync(key);
     return null;
   },
   async write(session) {
-    if (Platform.OS === 'web') webSession = session;
+    if (Platform.OS === 'web') sessionStorage.setItem(key, JSON.stringify(session));
     else await SecureStore.setItemAsync(key, JSON.stringify(session));
   },
   async remove() {
-    if (Platform.OS === 'web') webSession = null;
+    if (Platform.OS === 'web') sessionStorage.removeItem(key);
     else await SecureStore.deleteItemAsync(key);
   },
 });

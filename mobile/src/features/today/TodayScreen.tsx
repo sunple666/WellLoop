@@ -1,11 +1,11 @@
-import type { Instance, Preferences, ReasonCode, RecordOperation, RecordOperationData, RecordStatus, TodayData } from '@wellloop/contracts/types';
-import { randomUUID } from 'expo-crypto';
-import { router, useFocusEffect } from 'expo-router';
+import type { Instance, ReasonCode, RecordState, RecordStatus, TodayResult } from '@wellloop/contracts/types';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Button, Card, ScreenState, colors } from '../../components/ui';
-import { ApiError, isPreview } from '../../lib/api';
-import { request } from '../../lib/use-session';
+import { isPreview } from '../../lib/api';
+import { useToday } from './TodayProvider';
+import { visibleDay } from './offline';
 import { localTime, postponeOptions } from './schedule';
 
 const reasons: { code: ReasonCode | null; label: string }[] = [
@@ -19,157 +19,87 @@ const reasons: { code: ReasonCode | null; label: string }[] = [
 const statusLabels = { completed: '已完成', skipped: '已跳过', postponed: '已推迟' };
 type Selection = { id: string; kind: 'skip' } | { id: string; kind: 'postpone'; times: string[] };
 
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : '请求失败，请重试。';
-}
 
-function outcomeUnknown(error: unknown) {
-  return error instanceof ApiError &&
-    (error.code === 'NETWORK_ERROR' || error.code === 'INVALID_RESPONSE' || (error.status ?? 0) >= 500);
-}
-
-async function lookupOperation(operationId: string) {
-  try {
-    return await request<RecordOperationData>(`/operations/${operationId}`);
-  } catch (error) {
-    if (error instanceof ApiError && (error.code === 'OPERATION_NOT_FOUND' || error.status === 404)) return null;
-    throw error;
-  }
+function describe(record: RecordState | null, zone: string) {
+  if (!record) return '待执行';
+  if (record.postponedTo) return '推迟到 ' + localTime(record.postponedTo, zone);
+  const reason = reasons.find(item => item.code === record.reasonCode);
+  return statusLabels[record.status] + (record.status === 'skipped' ? ' · ' + reason?.label : '');
 }
 
 export function TodayScreen() {
-  const [today, setToday] = useState<TodayData>();
-  const [goalTitle, setGoalTitle] = useState<string>();
-  const [refreshing, setRefreshing] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [feedback, setFeedback] = useState('');
+  const { state, store, prompts, setPrompts, foreground } = useToday();
+  const { reminder } = useLocalSearchParams<{ reminder?: string }>();
+  const { queue, goalTitle, error, message } = state;
+  const today = visibleDay(state);
   const [selection, setSelection] = useState<Selection>();
-  const [pending, setPending] = useState<RecordOperation>();
-  const [conflict, setConflict] = useState(false);
-  const running = useRef(false);
+  const [focused, setFocused] = useState(false);
+  const shown = useRef(new Set<string>());
+  const prompt = foreground && focused && !selection && !state.running && !queue.some(entry => entry.issue)
+    ? prompts.find(item => item.kind === 'change') ?? prompts[0] : undefined;
 
-  const refresh = useCallback(async () => {
-    if (running.current) return;
-    running.current = true;
-    setRefreshing(true);
-    setSelection(undefined);
-    setError('');
-    try {
-      const current = await request<TodayData>('/today');
-      setToday(current);
-      setConflict(false);
-      setGoalTitle(undefined);
-      if (current.plan) {
-        const [goal, topics] = await Promise.allSettled([
-          request<{ goal: { id: string; goalCode: string } | null }>('/goal'),
-          request<{ items: { code: string; title: string }[] }>('/content/topics'),
-        ]);
-        if (goal.status === 'fulfilled' && topics.status === 'fulfilled' &&
-            goal.value.goal?.id === current.plan.goalId) {
-          const code = goal.value.goal.goalCode;
-          setGoalTitle(topics.value.items.find(topic => topic.code === code)?.title);
-        }
-      }
-    } catch (failure) {
-      setError(errorMessage(failure));
-    } finally {
-      running.current = false;
-      setRefreshing(false);
-    }
-  }, []);
-
-  useFocusEffect(useCallback(() => { void refresh(); }, [refresh]));
-
-  function acceptResult(result: RecordOperationData) {
-    setToday(current => current && current.dataGeneration === result.dataGeneration
-      ? {
-          ...current,
-          instances: current.instances.map(instance =>
-            instance.id === result.instance.id && instance.recordRevision <= result.instance.recordRevision
-              ? result.instance : instance),
-        }
-      : current);
-    setSelection(undefined);
-    setPending(undefined);
-    setFeedback('行动记录已保存。');
+  function dismiss(open: boolean) {
+    if (!prompt) return;
+    setPrompts(prompts.filter(item => item.id !== prompt.id));
+    if (open) prompt.onOpen();
+    else prompt.onLater();
   }
 
-  async function submit(operation: RecordOperation, retry = false) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError('');
-    setFeedback('');
-    let refreshAfter = false;
-    try {
-      const previous = retry ? await lookupOperation(operation.operationId) : null;
-      const result = previous ?? await request<RecordOperationData>('/records/sync', { method: 'POST', body: operation });
-      acceptResult(result);
-    } catch (failure) {
-      if (outcomeUnknown(failure)) {
-        let result: RecordOperationData | null = null;
-        try { result = await lookupOperation(operation.operationId); } catch { /* Keep the original ID for retry. */ }
-        if (result) {
-          acceptResult(result);
-        } else {
-          setPending(operation);
-          setSelection(undefined);
-          setError('暂时无法确认保存结果，请查询并重试。');
-        }
-      } else {
-        setPending(undefined);
-        const stale = failure instanceof ApiError && failure.status === 409;
-        if (stale) {
-          setConflict(true);
-          setSelection(undefined);
-          refreshAfter = true;
-        }
-        setError(errorMessage(failure));
-      }
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-    if (refreshAfter) {
-      await refresh();
-      setFeedback('请核对当前行动状态，再决定是否重新记录。');
-    }
-  }
+  const refresh = useCallback(() => {
+    setSelection(undefined);
+    void store.sync(true);
+  }, [store]);
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    if (!store.getState().running) void store.sync(true);
+    return () => { setFocused(false); setSelection(undefined); };
+  }, [store]));
 
   function record(instance: Instance, status: RecordStatus, reasonCode: ReasonCode | null = null, postponedTo: string | null = null) {
-    if (!today || pending || conflict) return;
-    void submit({
-      operationId: randomUUID(),
-      dataGeneration: today.dataGeneration,
-      instanceId: instance.id,
-      baseRevision: instance.recordRevision,
-      status, reasonCode, postponedTo,
-      recordedAt: new Date().toISOString(),
-    });
+    setSelection(undefined);
+    store.record(instance, { status, reasonCode, postponedTo });
+  }
+  function showPostpone(instance: Instance, day: TodayResult) {
+    if (!state.preferences) return;
+    setSelection({ id: instance.id, kind: 'postpone', times: postponeOptions(day, instance, state.preferences) });
   }
 
-  async function showPostpone(instance: Instance, current: TodayData) {
-    if (running.current) return;
-    running.current = true;
-    setBusy(true);
-    setError('');
-    setFeedback('');
-    setSelection(undefined);
-    try {
-      const { preferences } = await request<{ preferences: Preferences | null }>('/preferences');
-      const options = preferences ? postponeOptions(current, instance, preferences) : [];
-      setSelection({ id: instance.id, kind: 'postpone', times: options });
-    } catch (failure) {
-      setError(errorMessage(failure));
-    } finally {
-      running.current = false;
-      setBusy(false);
-    }
-  }
+  const syncInfo = <>
+    {error !== '' && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
+    {queue.length > 0 ? <Text accessibilityLiveRegion="polite" style={styles.body}>
+      {state.running ? '正在同步' : '本机待同步'} · {queue.length} 条操作
+    </Text> : message !== '' && <Text accessibilityLiveRegion="polite" style={styles.body}>{message}</Text>}
+    {queue.map(entry => {
+      if (!entry.issue) return null;
+      const edits = queue.filter(item => item.operation.instanceId === entry.operation.instanceId);
+      const last = edits[edits.length - 1].operation;
+      const current = entry.issue.current;
+      const zone = state.today?.timezone ?? 'UTC';
+      return <Card key={entry.operation.operationId}>
+        <Text style={styles.subtitle}>需要确认 · {entry.title}</Text>
+        <Text style={styles.error}>{entry.issue.message}</Text>
+        <Text style={styles.body}>本机 · {edits.map(item => describe(item.operation, zone)).join(' → ')}</Text>
+        <Text style={styles.body}>服务端 · {current ? describe(current.record, zone) : '此操作不可应用'}</Text>
+        {entry.issue.canRetry && (!last.postponedTo || last.postponedTo > (state.syncedAt ?? '')) &&
+          <Button label="按最新版本提交本机最后一次选择" disabled={state.running} onPress={() => store.resolve(entry, true)} />}
+        <Button secondary label="放弃该行动的本机修改" disabled={state.running} onPress={() => store.resolve(entry, false)} />
+      </Card>;
+    })}
+    <Button secondary label={queue.length ? '重新同步' : '刷新今日安排'} busy={state.running} onPress={refresh} />
+  </>;
 
   if (!today) {
-    return <ScreenState loading={!error} message={error || '正在加载今日安排…'} onRetry={error ? refresh : undefined} />;
+    if (!state.needsSettings && !error && !queue.length && !state.today && !message) {
+      return <ScreenState loading message="正在加载今日安排…" />;
+    }
+    return <ScrollView style={styles.page} contentContainerStyle={styles.content}>
+      <Card>
+        <Text style={styles.subtitle}>{state.needsSettings ? '还没有时间偏好' : '暂时没有今日安排'}</Text>
+        <Text style={styles.body}>{state.needsSettings ? '需要先设置目标和可用时段，再确认计划。' : '请联网获取今天的安排。'}</Text>
+        {state.needsSettings && <Button secondary label="前往我的" onPress={() => router.navigate('/profile')} />}
+      </Card>
+      {syncInfo}
+    </ScrollView>;
   }
 
   const instances = [...today.instances].sort((left, right) => Date.parse(left.scheduledAt) - Date.parse(right.scheduledAt));
@@ -177,19 +107,20 @@ export function TodayScreen() {
   const duration = instances.reduce((total, instance) => total + instance.action.durationMinutes, 0);
   const next = today.plan?.status === 'active' ? instances.find(instance =>
     instance.record?.status !== 'completed' && instance.record?.status !== 'skipped') : undefined;
-  const disabled = busy || refreshing || Boolean(pending) || conflict;
+  const target = instances.findIndex(item => item.id === reminder);
+  if (target > 0) instances.unshift(...instances.splice(target, 1));
 
   return (
     <ScrollView style={styles.page} contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} enabled={!busy} />}>
+      refreshControl={<RefreshControl refreshing={state.running} onRefresh={refresh} />}>
       <View style={styles.heading}>
-        <Text style={styles.body}>{today.date}{isPreview ? ' · 本机预览' : ''}</Text>
+        <Text style={styles.body}>{today.date} · {today.timezone}{isPreview ? ' · 本机预览' : ''}</Text>
         <Text accessibilityRole="header" style={styles.title}>{goalTitle ?? '今日安排'}</Text>
       </View>
       {today.plan ? (
         <Card>
           <Text style={styles.subtitle}>{today.plan.status === 'paused' ? '计划已暂停' : `已完成 ${completed} / ${instances.length}`}</Text>
-          <Text style={styles.body}>今日预计投入 {duration} 分钟</Text>
+          <Text style={styles.body}>今日预计投入 {duration} 分钟 · 计划 v{today.plan.version}</Text>
           {next && <Text style={styles.body}>下一项 · {localTime(next.scheduledAt, today.timezone)} {next.action.title}</Text>}
         </Card>
       ) : (
@@ -199,39 +130,53 @@ export function TodayScreen() {
           <Button secondary label="前往我的" onPress={() => router.navigate('/profile')} />
         </Card>
       )}
-      {error !== '' && <Text accessibilityRole="alert" style={styles.error}>{error}</Text>}
-      {feedback !== '' && <Text accessibilityLiveRegion="polite" style={styles.body}>{feedback}</Text>}
-      {pending && <Button label="查询并重试保存" disabled={busy || refreshing} onPress={() => submit(pending, true)} />}
-      {error !== '' && !pending && <Button secondary label="刷新今日安排" busy={refreshing} disabled={busy} onPress={refresh} />}
+      {syncInfo}
+      {prompt && <Card key={prompt.id}>
+        <View onLayout={() => {
+          if (shown.current.has(prompt.id)) return;
+          shown.current.add(prompt.id);
+          prompt.onShown();
+        }}>
+          <Text style={styles.subtitle}>{prompt.title}</Text>
+          <Text style={styles.body}>{prompt.message}</Text>
+        </View>
+        <Button label="查看详情" onPress={() => dismiss(true)} />
+        <Button secondary label="稍后再看" onPress={() => dismiss(false)} />
+      </Card>}
       {today.plan && instances.length === 0 &&
         <Card><Text style={styles.body}>今天没有需要执行的行动。</Text></Card>}
       {instances.map(instance => {
         const status = instance.record?.status;
-        const editable = today.plan?.status === 'active' && status !== 'completed' && status !== 'skipped';
+        const pending = queue.filter(entry => entry.operation.instanceId === instance.id);
+        const editable = !pending.some(entry => entry.issue) && today.plan?.status === 'active' && status !== 'completed' && status !== 'skipped';
         return (
           <Card key={instance.id}>
+            {instance.id === reminder && <Text style={styles.body}>本次提醒</Text>}
             <Text style={styles.subtitle}>{instance.action.title}</Text>
             <Text style={styles.body}>{localTime(instance.scheduledAt, today.timezone)} · {instance.action.durationMinutes} 分钟 · {status ? statusLabels[status] : '待执行'}</Text>
+            {pending.length > 0 && <Text style={styles.body}>{pending.some(item => item.issue)
+              ? '有冲突，请在上方处理' : state.running ? '同步中…' : '已保存在本机 · 待同步'}</Text>}
+            {instance.record?.reasonCode && <Text style={styles.body}>跳过原因 · {reasons.find(reason => reason.code === instance.record?.reasonCode)?.label}</Text>}
             {editable && (
               <View style={styles.actions}>
-                <View style={styles.action}><Button label="完成" disabled={disabled} onPress={() => record(instance, 'completed')} /></View>
-                <View style={styles.action}><Button secondary label="推迟" disabled={disabled} onPress={() => showPostpone(instance, today)} /></View>
-                <View style={styles.action}><Button secondary label="跳过" disabled={disabled} onPress={() => setSelection({ id: instance.id, kind: 'skip' })} /></View>
+                <View style={styles.action}><Button label="完成" onPress={() => record(instance, 'completed')} /></View>
+                <View style={styles.action}><Button secondary label="推迟" disabled={!state.preferences} onPress={() => showPostpone(instance, today)} /></View>
+                <View style={styles.action}><Button secondary label="跳过" onPress={() => setSelection({ id: instance.id, kind: 'skip' })} /></View>
               </View>
             )}
             {editable && selection?.id === instance.id && (
               <View style={styles.heading}>
                 <Text style={styles.body}>{selection.kind === 'skip' ? '选择跳过原因' : '选择今天的可用时间'}</Text>
                 {selection.kind === 'skip' ? reasons.map(reason =>
-                  <Button key={reason.code ?? 'none'} secondary label={reason.label} disabled={disabled}
+                  <Button key={reason.code ?? 'none'} secondary label={reason.label}
                     onPress={() => record(instance, 'skipped', reason.code)} />
                 ) : selection.times.map(time =>
-                  <Button key={time} secondary label={localTime(time, today.timezone)} disabled={disabled}
+                  <Button key={time} secondary label={localTime(time, today.timezone)}
                     onPress={() => record(instance, 'postponed', null, time)} />
                 )}
                 {selection.kind === 'postpone' && selection.times.length === 0 &&
                   <Text style={styles.body}>今天已没有可推迟的时段。</Text>}
-                <Button secondary label="取消" disabled={busy} onPress={() => setSelection(undefined)} />
+                <Button secondary label="取消" onPress={() => setSelection(undefined)} />
               </View>
             )}
           </Card>

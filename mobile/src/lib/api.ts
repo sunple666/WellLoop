@@ -44,23 +44,30 @@ export async function apiRequest<T>(
   if (body !== undefined) headers['Content-Type'] = 'application/json';
 
   let response: Response;
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) abort();
+  signal?.addEventListener('abort', abort);
+  const timeout = setTimeout(abort, 15000);
+  let payload: ApiResponse<T> | undefined;
   try {
     response = await fetch(`${apiBaseUrl}${path}`, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
-      signal,
+      signal: controller.signal,
     });
+    try {
+      payload = await response.json();
+    } catch (error) {
+      if (controller.signal.aborted) throw error;
+    }
   } catch (error) {
     if (signal?.aborted) throw error;
     throw new ApiError('NETWORK_ERROR', '无法连接服务，请检查网络后重试');
-  }
-
-  let payload: ApiResponse<T> | undefined;
-  try {
-    payload = await response.json();
-  } catch (error) {
-    if (signal?.aborted) throw error;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
   }
   if (payload?.ok === false && typeof payload.error?.code === 'string' &&
       typeof payload.error.message === 'string') {

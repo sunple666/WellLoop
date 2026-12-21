@@ -33,7 +33,7 @@ Copy-Item mobile/.env.example mobile/.env
 
 终端 1 在根目录运行 `npm run dev:server`，终端 2 运行 `npm run dev:mobile`。电脑先访问 `http://localhost:3000/health`，再用手机打开任一导航并点击“检查后端连接”。手机失败时依次检查后端 IP、网络隔离、端口 3000 的系统防火墙访问；Expo 隧道只解决打包服务访问，不会转发后端 3000 端口。
 
-Expo Go/开发构建须匹配仓库 SDK。`npm run android` 启动 Expo 并尝试打开 Android 设备/模拟器，不会生成可分发 APK。通知、SQLite 和安全凭据依赖当前尚未安装，A 接入时用 `npx expo install` 并补充开发构建/真机说明；不能把 JS bundle 成功当作通知可用。
+Expo Go/开发构建须匹配仓库 SDK。`npm run android` 启动 Expo 并尝试打开 Android 设备/模拟器，不会生成可分发 APK。通知、SQLite 和安全存储已接入 A 分支，见[开发构建及设备验收步骤](../mobile/README.md)。通知送达需单独真机验证。
 
 确认以下命令通过再开始分支任务：
 

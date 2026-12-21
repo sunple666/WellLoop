@@ -2,6 +2,8 @@ import { Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { colors, ScreenState } from '../components/ui';
 import { retrySessionRestore, useSessionLifecycle } from '../lib/use-session';
+// Register account cleanup even if restored credentials expire before protected routes mount.
+import '../features/today/TodayProvider';
 
 export default function RootLayout() {
   const session = useSessionLifecycle();

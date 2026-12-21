@@ -2,6 +2,10 @@
 
 Expo SDK 58 官方模板，Router 依赖通过 expo install 解析。尚未进行 Android 真机验收。
 
+## 2026-12-16 移动端离线记录、提醒与 Web 预览
+
+新增 SQLite、通知、网络状态和 Web 运行依赖，按 SDK 58 对齐 Expo、Router、StatusBar、React Native 和 Screens。Expo Doctor 20/20 通过，移动端 10 个测试、类型检查、Lint 和 Android JS 资源导出通过。npm 仍报告 3 个中等级别告警。手机 SQLite 重启恢复和系统通知送达待实机验证。
+
 ## 2026-12-08：React 重复版本修复
 
 Expo Doctor 发现 mobile 内 React 19.3.0 与根目录 React 19.3.1 并存。SDK 58 的 bundledNativeModules 要求 React/React DOM 19.3.0；通过 expo install 显式声明移动端 react-dom，并在根 overrides 固定两者。原安装树的 install/dedupe 未消除版本分裂，因此在临时空工程中按相同 workspace 清单重新解析 lockfile，再干净安装与执行安装脚本。锁文件同时重新解析了兼容范围内的间接依赖。

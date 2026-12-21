@@ -1,12 +1,7 @@
 import { ApiError, apiRequest, type ApiOptions } from './api.ts';
 
-/** C01 session response defined in docs/api-contract.md. */
-export interface Session {
-  sessionToken: string;
-  expiresAt: string;
-  user: { id: string; email: string };
-  dataGeneration: number;
-}
+import type { Session } from '@wellloop/contracts/types';
+export type { Session };
 
 export type SessionState =
   | { status: 'loading' }

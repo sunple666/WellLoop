@@ -21,6 +21,16 @@ try {
 
 const app = express();
 app.disable('x-powered-by');
+app.use((req, res, next) => {
+  const origin = req.get('origin');
+  if (origin && /^http:\/\/(localhost|127\.0\.0\.1):808[12]$/.test(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization,Content-Type');
+    res.setHeader('Access-Control-Allow-Methods', 'GET,POST,OPTIONS');
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+  }
+  next();
+});
 app.use(express.json({ limit: '10kb' }));
 
 const ok = (res, data, status = 200) => res.status(status).json({ ok: true, data });
@@ -110,8 +120,10 @@ app.get('/content/topics', (_req, res) => ok(res, { items: [{ code: 'reduce_sede
 app.get('/preferences', (_req, res) => ok(res, { preferences: demo(res) ? preferences : null }));
 app.get('/today', (req, res) => {
   const now = new Date();
-  const date = dateOf(now);
-  if (req.query.date && req.query.date !== date) return fail(res, 400, 'DATE_OUT_OF_RANGE', '预览只提供今天的安排。');
+  const date = req.query.date ?? dateOf(now);
+  if (!Array.from({ length: 7 }, (_, index) => dateOf(new Date(now.getTime() + index * 86400000))).includes(date)) {
+    return fail(res, 400, 'DATE_OUT_OF_RANGE', '预览只提供从今天起七天的安排。');
+  }
   ok(res, { date, timezone, serverTime: now.toISOString(), dataGeneration: 0,
     plan: demo(res) ? plan : null, instances: demo(res) ? previewDay(date) : [] });
 });
@@ -143,7 +155,7 @@ app.post('/records/sync', (req, res) => {
     return fail(res, 409, 'REVISION_CONFLICT', '记录已更新，请核对。', { currentInstance: instance });
   }
   if (['completed', 'skipped'].includes(instance.record?.status)) {
-    return fail(res, 409, 'RECORD_FINALIZED', '该行动已完成记录。');
+    return fail(res, 409, 'RECORD_FINALIZED', '该行动已完成记录。', { currentInstance: instance });
   }
   if (status === 'postponed') {
     const start = Date.parse(postponedTo);
@@ -165,5 +177,5 @@ app.post('/records/sync', (req, res) => {
 });
 app.use((_req, res) => fail(res, 404, 'NOT_FOUND', '预览接口不存在。'));
 app.listen(port, '0.0.0.0', function () {
-  console.log(`WellLoop A02/A03 local preview listening on port ${this.address().port}`);
+  console.log(`WellLoop mobile preview listening on port ${this.address().port}`);
 });

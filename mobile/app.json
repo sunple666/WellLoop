@@ -12,7 +12,9 @@
       "expo-router",
       "expo-status-bar",
       "expo-secure-store",
-      "expo-font"
+      "expo-font",
+      "expo-sqlite",
+      "expo-notifications"
     ],
     "scheme": "wellloop"
   }
