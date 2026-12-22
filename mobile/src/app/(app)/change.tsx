@@ -10,6 +10,7 @@ import type { Plan } from '@wellloop/contracts/types';
 import {
   ApiError,
   fetchCurrentChange,
+  clearRequestId,
   getOrCreateRequestId,
   isDemoMode,
   undoChange,
@@ -33,7 +34,6 @@ export default function ChangeScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [change, setChange] = useState<ChangeView | null>(null);
-  const [serverTime, setServerTime] = useState(new Date().toISOString());
   const [undoing, setUndoing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
@@ -43,8 +43,6 @@ export default function ChangeScreen() {
     try {
       const current = await fetchCurrentChange();
       setChange(current);
-      // 期限的判断是否来自服务端由接口提供；客户端仅记录展示时的服务端时间。
-      setServerTime(new Date().toISOString());
     } catch (e) {
       setError(e instanceof Error ? e.message : '变更加载失败');
     } finally {
@@ -61,7 +59,6 @@ export default function ChangeScreen() {
         const current = await fetchCurrentChange();
         if (active) {
           setChange(current);
-          setServerTime(new Date().toISOString());
         }
       } catch (e) {
         if (active) setError(e instanceof Error ? e.message : '变更加载失败');
@@ -73,14 +70,16 @@ export default function ChangeScreen() {
   }, []);
 
   async function handleUndo() {
-    if (!change) return;
-    const requestId = getOrCreateRequestId(UNDO_SCOPE);
+    if (!change?.undoable || undoing) return;
+    const scope = JSON.stringify([UNDO_SCOPE, change.id]);
+    const requestId = getOrCreateRequestId(scope);
     setUndoing(true);
     setError(null);
     setNotice(null);
     try {
       const plan: Plan = await undoChange(change.id, requestId);
       setNotice(`撤销成功：已恢复到前一有效计划 v${plan.version}，请返回今日刷新行动与提醒`);
+      clearRequestId(scope);
       setChange(null);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'NETWORK_ERROR') {
@@ -102,9 +101,10 @@ export default function ChangeScreen() {
       demo={isDemoMode()}
       loading={loading}
       error={error}
-      onRetry={() => void load()}
+      onRetry={undoing ? undefined : () => void load()}
     >
-      {!change ? (
+      {notice && <StateLine tone="info" icon={statusIcon.processing} text={notice} />}
+      {!change && error ? null : !change ? (
         <Card title="当前没有可撤销的自动变更">
           <StateLine tone="info" icon={statusIcon.empty} text="计划发生自动维护后，差异与撤销入口会显示在这里。" />
           <Button label="返回今日" variant="secondary" onPress={() => router.back()} />
@@ -131,12 +131,12 @@ export default function ChangeScreen() {
             <StateLine
               tone="info"
               icon="◷"
-              text={formatUndoDeadline(change.undoDeadline, serverTime)}
+              text={isDemoMode() ? formatUndoDeadline(change.undoDeadline, change.createdAt) : '撤销窗口为 24 小时，实际资格以服务器核验为准。'}
             />
             <KeyValue label="撤销期限（服务端）" value={change.undoDeadline} />
             {change.undoable ? (
               <Button
-                label={undoing ? '撤销中…' : '一键撤销并刷新计划'}
+                label={undoing ? '撤销中…' : '确认撤销本次变更'}
                 variant="danger"
                 onPress={handleUndo}
                 loading={undoing}
@@ -147,7 +147,7 @@ export default function ChangeScreen() {
             )}
           </Card>
 
-          {notice ? <StateLine tone="info" icon={statusIcon.processing} text={notice} /> : null}
+
           <Button label="返回今日" variant="secondary" onPress={() => router.back()} />
         </>
       )}

@@ -9,9 +9,10 @@
  * - 关闭/取消不等于正式拒绝或保持；稍后不改计划、不算正式决定、不阻塞记录。
  * - 问责在阈值触发后下次进入页面且无其他操作时展示；同问题合并问责与周复盘。
  */
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { Text, View } from 'react-native';
+import { Text, TextInput, View } from 'react-native';
+import { normalizeReview } from '../../../features/b/review';
 import { ProgressRing } from '../../../components/Illustration';
 import { colors, ui } from '../../../components/ui';
 import type { ReasonCode, WeekStats } from '@wellloop/contracts/types';
@@ -20,11 +21,11 @@ import {
   confirmBarriers,
   deferEvent,
   fetchAdjustments,
-  fetchEvents,
+  fetchEvents, reportEventFeedback,
   fetchReview,
   getOrCreateRequestId,
   isDemoMode,
-  reportEventFeedback,
+  clearRequestId,
   resolveEvent,
   submitDecision,
 } from '../../../features/b/api';
@@ -39,6 +40,7 @@ import {
   statusIcon,
 } from '../../../features/b/components/ui';
 import {
+  hasChoices, previewSchedule,
   hasCorrectableHypothesis,
   sampleTier,
   type SampleTier,
@@ -95,7 +97,19 @@ function WeekChart({ stats }: { stats: WeekStats }) {
 }
 
 export default function ReviewScreen() {
+  const [focused, setFocused] = useState(false);
+  const [retry, setRetry] = useState(0);
+  useFocusEffect(useCallback(() => {
+    setFocused(true);
+    return () => setFocused(false);
+  }, []));
+  return focused ? <ReviewContent key={retry} reload={() => setRetry(n => n + 1)} /> : null;
+}
+
+function ReviewContent({ reload }: { reload: () => void }) {
   const router = useRouter();
+  const [eventsLoaded, setEventsLoaded] = useState(false);
+  const [eventError, setEventError] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [review, setReview] = useState<ReviewView | null>(null);
@@ -106,41 +120,49 @@ export default function ReviewScreen() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const statsUnavailable = review?.narrative.some(segment => segment.source === 'raw_stats');
-  const load = useCallback(() => {
-    let active = true;
-    setLoading(true);
+  const [reasons, setReasons] = useState<Record<string, ReasonCode>>({});
+  const [decisionReason, setDecisionReason] = useState<ReasonCode | null>(null);
+  const [time, setTime] = useState('');
+  const [minutes, setMinutes] = useState('');
+  const [preview, setPreview] = useState<string | null>(null);
+  const selected = options.find(o => o.id === selectedOption);
+  const openEvents = events.filter(event => event.status !== 'resolved');
+  const edited = !!(time || minutes);
+  const reasonChoices = REASON_CODES.map(value => ({ value, label: reasonCodeLabels[value] }));
+  function select(id: string | null) {
+    setSelectedOption(id);
+    setDecisionReason(null);
+    setPreview(null);
+    setTime('');
+    setMinutes('');
     setError(null);
-    setReview(null);
-    setEvents([]);
-    Promise.all([fetchReview(), isDemoMode() ? fetchEvents() : []])
-      .then(([result, items]) => {
-        if (!active) return;
-        setReview(result);
-        setEvents(items);
-      })
+    setNotice(null);
+  }
+
+  useEffect(() => {
+    let active = true;
+    void fetchEvents().then(items => {
+      if (active) { setEvents(items); setEventsLoaded(true); }
+    }).catch(() => { if (active) setEventError(true); });
+    void fetchReview()
+      .then(result => { if (active) setReview(result); })
       .catch(err => { if (active) setError(err instanceof Error ? err.message : '复盘加载失败'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
-  useFocusEffect(load);
 
   const tier: SampleTier = review ? sampleTier(review.stats.validRecordCount) : 'none';
   const canCorrect = review ? hasCorrectableHypothesis(review) : false;
 
-  async function reportDisplayed(event: EventView) {
-    try {
-      await reportEventFeedback(event.id, { displayed: true, response: 'dismissed' });
-    } catch {
-      // 反馈失败不阻塞页面使用。
-    }
-  }
 
   async function handleDefer(event: EventView) {
+    setError(null);
     setBusy(true);
     setNotice(null);
     try {
-      await deferEvent(event.id);
-      setEvents((previous) => previous.map((item) => (item.id === event.id ? { ...item, status: 'deferred' } : item)));
+      const updated = await deferEvent(event.id);
+      void reportEventFeedback(event.id, { displayed: true, response: 'deferred' }).catch(() => {});
+      setEvents((previous) => previous.map((item) => (item.id === event.id ? updated : item)));
       setNotice('已稍后处理：待办保留，计划未改变，计数未重置，不阻塞记录');
     } catch (e) {
       setError(e instanceof Error ? e.message : '稍后操作失败');
@@ -150,15 +172,19 @@ export default function ReviewScreen() {
   }
 
   async function handleResolve(event: EventView, decision: 'adjust' | 'pause' | 'keep') {
+    setError(null);
     setBusy(true);
     setNotice(null);
     try {
-      await resolveEvent(event.id, { decision, reasonCode });
-      setEvents((previous) => previous.map((item) => (item.id === event.id ? { ...item, status: 'resolved' } : item)));
+      const reasonCode = decision === 'keep' ? reasons[event.id] : null;
+      if (decision === 'keep' && !reasonCode) return setError('请先选择保持计划的原因');
+      const updated = await resolveEvent(event.id, { decision, reasonCode });
+      void reportEventFeedback(event.id, { displayed: true, response: 'accepted' }).catch(() => {});
+      setEvents((previous) => previous.map((item) => (item.id === event.id ? updated : item)));
       if (decision === 'pause') {
-        setNotice('已提交暂停：具体暂停由服务端确认后生效并停止后续提醒');
+        setNotice('已处理暂停请求');
       } else if (decision === 'adjust') {
-        setNotice('已记录调整决定；请在下节选择并确认方案');
+        setNotice('已记录调整意向，计划尚未改变。方案可用后需另行确认。');
       } else {
         setNotice('已记录保持原计划及原因');
       }
@@ -170,20 +196,26 @@ export default function ReviewScreen() {
   }
 
   async function handleConfirmBarrier() {
-    if (!review) return;
-    const hypothesis = review.narrative.find((segment) => segment.kind === 'barrier_hypothesis');
-    if (!hypothesis) return;
+    if (!review?.analysisId || !canCorrect) return;
     const payload: BarrierConfirmPayload = {
-      analysisId: hypothesis.id,
+      analysisId: review.analysisId,
       reasonCode,
       isCorrection: reasonCode !== null,
       note: reasonCode ? reasonCodeLabels[reasonCode] : undefined,
     };
+    setError(null);
     setBusy(true);
     setNotice(null);
     try {
       const updated = await confirmBarriers(payload);
-      setReview(updated);
+      select(null);
+      setOptions([]);
+      if (updated.analysisId !== review.analysisId || !updated.confirmedSummary ||
+          updated.stats.weekStart !== review.stats.weekStart || updated.stats.validRecordCount < 3) {
+        throw new Error('确认结果已变化，请重新加载复盘。');
+      }
+      setReview(normalizeReview(updated, updated.stats));
+      setReasonCode(null);
       setNotice('障碍摘要已保存；依赖旧解释的草案将由服务端失效，请重新生成调整方案');
     } catch (e) {
       setError(e instanceof Error ? e.message : '障碍确认失败');
@@ -193,20 +225,28 @@ export default function ReviewScreen() {
   }
 
   async function handleLoadAdjustments() {
+    setError(null);
     setBusy(true);
     setNotice(null);
     try {
+      select(null);
+      setOptions([]);
+      if (!review || tier !== 'analysis') return;
       const loaded = await fetchAdjustments();
-      setOptions(loaded);
-      if (loaded.length > 0) setSelectedOption(loaded[0].id);
-      if (loaded.length < 2) {
-        setNotice('本次仅返回 1 个方案，服务端应提供至少两个；未满足时不提交');
-      }
+      if (hasChoices(loaded)) setOptions(loaded);
+      else setNotice('暂时没有两个不同的方案可供比较，请稍后重试。');
     } catch (e) {
       setError(e instanceof Error ? e.message : '方案生成失败');
     } finally {
       setBusy(false);
     }
+  }
+
+  function handlePreview() {
+    if (!isDemoMode() || !selected || busy) return;
+    const value = previewSchedule(time, minutes);
+    setPreview(value);
+    setError(value ? null : '请输入 HH:mm 和正整数分钟，结束时间不能跨日。');
   }
 
   async function handleDecision(decision: 'accept' | 'modify' | 'reject' | 'keep') {
@@ -217,28 +257,28 @@ export default function ReviewScreen() {
     const option = options.find((item) => item.id === selectedOption);
     if (!option) return;
     if ((decision === 'accept' || decision === 'modify') && !option.valid) {
-      setError('该方案未通过基础校验，修正后才能接受；页面确认不能绕过门禁');
+      setError('该方案未通过校验，请重新生成');
       return;
     }
-    const id = getOrCreateRequestId(ADJUSTMENT_SCOPE);
+    if (busy || !hasChoices(options)) return;
+    if (decision === 'modify' && (!preview || preview !== previewSchedule(time, minutes))) return;
+    if (decision === 'accept' && edited) return;
+    const reasonCode = decision === 'keep' || decision === 'reject' ? decisionReason : null;
+    if ((decision === 'keep' || decision === 'reject') && !reasonCode) return setError('请先选择原因');
+    if (decision === 'modify' && !isDemoMode()) return;
+    const revised = decision === 'modify' ? { time, minutes: Number(minutes) } : undefined;
+    const scope = JSON.stringify([ADJUSTMENT_SCOPE, option.id, decision, reasonCode, revised]);
+    const id = getOrCreateRequestId(scope);
+    setError(null);
     setBusy(true);
     setNotice(null);
     try {
-      await submitDecision({
-        requestId: id,
-        optionId: option.id,
-        decision,
-        reasonCode,
-      });
-      setNotice(
-        decision === 'keep'
-          ? '已正式保持原计划并记录原因（关闭本页不算正式保持）'
-          : decision === 'reject'
-            ? '已正式拒绝并记录原因（关闭本页不算正式拒绝）'
-            : `决定已提交，服务端确认后生效；requestId=${id}`,
-      );
-      const refreshed = await fetchAdjustments();
-      setOptions(refreshed);
+      await submitDecision({ requestId: id, optionId: option.id, decision, reasonCode, revised });
+      clearRequestId(scope);
+      select(null);
+      setOptions([]);
+      setNotice(isDemoMode() ? '演示完成，实际计划未更改。' :
+        reasonCode ? '已记录决定，保留原计划。' : '调整已确认，可前往今日查看最新计划。');
     } catch (e) {
       if (e instanceof ApiError && e.code === 'NETWORK_ERROR') {
         setNotice(`结果未知：请稍后用 requestId=${id} 查询，不要重新提交新请求`);
@@ -257,7 +297,7 @@ export default function ReviewScreen() {
       demo={isDemoMode()}
       loading={loading}
       error={error}
-      onRetry={load}
+      onRetry={review || busy ? undefined : reload}
     >
       {review ? (
         <>
@@ -266,7 +306,10 @@ export default function ReviewScreen() {
             <Text style={ui.copy}>完成、推迟或跳过一项行动后，就能在这里看到记录。</Text>
             <Button label="查看今日行动" onPress={() => router.navigate('/')} />
           </Card>}
-          {statsUnavailable && tier !== 'none' && <Text style={ui.copy}>以上为已同步记录的统计。智能解读和调整建议暂未开放。</Text>}
+          {statsUnavailable && tier !== 'none' && <>
+            <Text style={ui.copy}>以上为已同步记录的统计。本次未能获取智能解读。</Text>
+            <Button label="重新加载复盘" variant="secondary" disabled={busy} onPress={reload} />
+          </>}
           {tier === 'observation' ? (
             <StateLine
               tone="info"
@@ -274,14 +317,14 @@ export default function ReviewScreen() {
               text={`仅 ${review.stats.validRecordCount} 条记录，继续记录后再观察规律`}
             />
           ) : null}
-          {tier === 'analysis' && !statsUnavailable ? (
+          {canCorrect && !statsUnavailable ? (
             <StateLine tone="success" icon={statusIcon.success} text="有效记录达到 3 条，可查看并纠正障碍假设" />
           ) : null}
 
-          {!statsUnavailable && <Card title="解释与依据（假设，非结论）">
-            {review.narrative.map((segment) => (
+          {!statsUnavailable && tier === 'analysis' && <Card title="解释与依据（假设，非结论）">
+            {review.narrative.filter(s => s.kind !== 'barrier_hypothesis' || (canCorrect && s.source === 'agent')).map((segment, index) => (
               <StateLine
-                key={segment.id}
+                key={segment.id + index}
                 tone={segment.source === 'raw_stats' ? 'warning' : 'info'}
                 icon={segment.kind === 'barrier_hypothesis' ? '?' : statusIcon.info ?? 'i'}
                 text={`[${outputSourceLabels[segment.source] ?? segment.source} / ${segment.kind}] ${segment.text}`}
@@ -306,7 +349,7 @@ export default function ReviewScreen() {
                 label="结构化原因（可留空表示确认原解释）"
                 options={REASON_CODES.map((code) => ({ value: code, label: reasonCodeLabels[code] ?? code }))}
                 value={reasonCode}
-                onChange={setReasonCode}
+                disabled={busy} onChange={value => setReasonCode(value === reasonCode ? null : value)}
               />
               <Button label="保存确认/纠正" onPress={handleConfirmBarrier} loading={busy} />
             </Card>
@@ -314,10 +357,21 @@ export default function ReviewScreen() {
         </>
       ) : null}
 
-      {events.filter((event) => event.status === 'pending').length > 0 ? (
+      {eventError && !selected && <Card title="待办暂时无法加载">
+        <Button label="重试加载待办" variant="secondary" disabled={busy}
+          onPress={async () => {
+            setBusy(true);
+            try { setEvents(await fetchEvents()); setEventsLoaded(true); setEventError(false); }
+            catch { setEventError(true); }
+            finally { setBusy(false); }
+          }} />
+      </Card>}
+      {!edited && !selected && !eventError && eventsLoaded && !openEvents.length &&
+        <StateLine tone="info" icon="✓" text="暂无待处理事项" />}
+      {!edited && !selected && !eventError && openEvents.length > 0 ? (
         <Card title="支持性问责（稍后处理不阻塞今日计划）">
           {events
-            .filter((event) => event.status === 'pending')
+            .filter((event) => event.status === 'pending' || event.status === 'deferred')
             .map((event) => (
               <Card key={event.id} title={event.title}>
                 <StateLine
@@ -326,31 +380,27 @@ export default function ReviewScreen() {
                   text={`${eventStatusLabels[event.status] ?? event.status} · ${event.detail}`}
                 />
                 {event.mergedWithWeeklyReview ? (
-                  <StateLine tone="info" icon="+" text="已与本周复盘合并，可复用原因并允许纠正" />
+                  <StateLine tone="info" icon="+" text="已与本周复盘合并，请单独选择本次原因" />
                 ) : null}
                 <Button
-                  label="稍后处理"
+                  disabled={event.status === "deferred"} label={event.status === "deferred" ? "已保留待办" : "稍后处理"}
                   variant="secondary"
                   loading={busy}
                   onPress={() => void handleDefer(event)}
                 />
-                <Button label="调整为计划" loading={busy} onPress={() => void handleResolve(event, 'adjust')} />
-                <Button label="暂停计划" variant="secondary" loading={busy} onPress={() => void handleResolve(event, 'pause')} />
+                <Button label="提出调整意向" loading={busy} onPress={() => void handleResolve(event, 'adjust')} />
+                <Button label="确认暂停当前计划" variant="secondary" loading={busy} onPress={() => void handleResolve(event, 'pause')} />
+                <ChoiceGroup<ReasonCode> label="保持计划的原因" options={reasonChoices}
+                  value={reasons[event.id] ?? null} disabled={busy}
+                  onChange={value => setReasons(prev => ({ ...prev, [event.id]: value }))} />
                 <Button label="保持并说明原因" variant="secondary" loading={busy} onPress={() => void handleResolve(event, 'keep')} />
-                <Button
-                  label="查看依据"
-                  variant="secondary"
-                  onPress={() => {
-                    void reportDisplayed(event);
-                    router.push('/review');
-                  }}
-                />
+                <KeyValue label="触发时间" value={event.createdAt} />
               </Card>
             ))}
         </Card>
       ) : null}
 
-      {isDemoMode() && <Card title="受控调整（至少两个选项）">
+      {tier === 'analysis' && !statsUnavailable && <Card title="比较调整方案">
         <Button label="生成调整方案" onPress={handleLoadAdjustments} loading={busy} />
         {options.length > 0 ? (
           <>
@@ -361,7 +411,7 @@ export default function ReviewScreen() {
                 label: `${option.title}${option.valid ? '' : '（校验未通过）'}`,
               }))}
               value={selectedOption}
-              onChange={setSelectedOption}
+              disabled={busy} onChange={select}
             />
             {options.map((option) => (
               <Card key={option.id} title={option.title}>
@@ -381,15 +431,24 @@ export default function ReviewScreen() {
                 )}
               </Card>
             ))}
-            <StateLine
-              tone="warning"
-              icon="!"
-              text="修改方案后必须重新预览校验；关闭/取消不等于正式拒绝或保持"
-            />
-            <Button label="接受并确认" onPress={() => void handleDecision('accept')} loading={busy} />
-            <Button label="修改后重新校验" variant="secondary" loading={busy} onPress={() => void handleDecision('modify')} />
-            <Button label="正式拒绝（记录原因）" variant="secondary" loading={busy} onPress={() => void handleDecision('reject')} />
-            <Button label="保持原计划（记录原因）" variant="secondary" loading={busy} onPress={() => void handleDecision('keep')} />
+            {selected && <Card title={'已选 · ' + selected.title}>
+              {isDemoMode() ? <>
+              <Text style={ui.copy}>可直接确认建议，或输入新的时间和时长后预览。退出不会提交决定。</Text>
+              <TextInput style={ui.field} editable={!busy} accessibilityLabel="开始时间" placeholder="开始时间，如 18:30"
+                value={time} onChangeText={v => { setTime(v); setPreview(null); setError(null); }} />
+              <TextInput style={ui.field} editable={!busy} accessibilityLabel="时长（分钟）" placeholder="时长（分钟）"
+                keyboardType="number-pad" value={minutes} onChangeText={v => { setMinutes(v); setPreview(null); setError(null); }} />
+              {edited && <Button label="检查并预览" variant="secondary" disabled={busy} onPress={handlePreview} />}
+              {preview && isDemoMode() && <StateLine tone="warning" icon="!" text={'演示预览 ' + preview + '，仅检查时间格式。'} />}
+              </> : <Text style={ui.copy}>请核对变更和风险后确认。当前仅支持原方案，暂不支持修改后预览。</Text>}
+              <Button label={(edited ? '确认修改' : '确认接受建议') + (isDemoMode() ? '（演示）' : '')} loading={busy}
+                disabled={!selected.valid || (edited && !preview)} onPress={() => handleDecision(edited ? 'modify' : 'accept')} />
+              <Button label="取消选择" variant="secondary" disabled={busy} onPress={() => select(null)} />
+              <ChoiceGroup<ReasonCode> label="拒绝或保持的原因" options={reasonChoices} disabled={busy}
+                value={decisionReason} onChange={setDecisionReason} />
+              <Button label="拒绝方案" variant="secondary" disabled={!decisionReason} loading={busy} onPress={() => handleDecision('reject')} />
+              <Button label="保持原计划" variant="secondary" disabled={!decisionReason} loading={busy} onPress={() => handleDecision('keep')} />
+            </Card>}
           </>
         ) : null}
       </Card>}

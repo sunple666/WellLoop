@@ -17,3 +17,8 @@ mobile/ios/
 server/data/*
 !server/data/.gitkeep
 tmp-mobile-bundle/
+*.tsbuildinfo
+.eslintcache
+.cache/
+Thumbs.db
+/docs/B-temp-checklist.md

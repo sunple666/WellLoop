@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { AutonomyView, ReviewView } from '../src/features/b/viewmodels.ts';
 import {
+  draftBlock, hasChoices, previewSchedule,
   applyAutonomyLevel,
   canEnableAutonomySwitch,
   draftTemplateWarning,
@@ -51,6 +52,7 @@ test('B3 样本门槛：0 无数据、1–2 仅观察、≥3 才分析', () => {
 
 test('B3 只有达标样本且 agent 假设才可纠正；raw_stats 降级不可纠正', () => {
   const low: ReviewView = {
+    analysisId: 'h',
     stats: { weekStart: '2026-12-14', timezone: 'Asia/Shanghai', dueCount: 2, completedCount: 1, completionRate: 0.5, validRecordCount: 2, reasonCounts: [], evidenceRevision: 1 },
     narrative: [{ id: 'h', source: 'agent', kind: 'barrier_hypothesis', text: '假设' }],
     questions: [],
@@ -118,4 +120,25 @@ test('B2 草案模板数量与去重校验', () => {
   assert.match(draftTemplateWarning(['a', 'b', 'b', 'c']) ?? '', /重复/);
   assert.equal(draftTemplateWarning(['a', 'b', 'c']), null);
   assert.equal(draftTemplateWarning(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']), '草案须包含 3 到 7 个不同行动');
+});
+
+test('时段拒绝空星期和重复星期，样本数须为整数', () => {
+  for (const weekdays of [[], [1, 1]]) assert.ok(validateSlots([{ weekdays, start: '10:00', end: '11:00' }]));
+  assert.equal(sampleTier(3.5), 'none');
+});
+test('草案仅允许可执行来源、就绪状态和不同的有效编号', () => {
+  const ids = ['a','b','c'];
+  for (const status of ['expired','stale','committed']) assert.ok(draftBlock(status, 'agent', ids));
+  assert.ok(draftBlock('ready', 'raw_stats', ids));
+  assert.ok(draftBlock('ready', 'agent', ['a','b',' ']));
+  assert.equal(draftBlock('ready', 'rule_template', ids), null);
+});
+test('方案需有两个不同编号，时间修改须重新检查', () => {
+  assert.ok(!hasChoices([{id:'a'}]));
+  assert.ok(!hasChoices([{id:'a'}, {id:'a'}]));
+  assert.ok(hasChoices([{id:'a'}, {id:'b'}]));
+  assert.equal(previewSchedule('18:30','5'), '18:30 · 5 分钟');
+  for (const [time, minutes] of [['24:00','5'],['23:59','2'],['10:00','0'],['10:00','1.2']]) {
+    assert.equal(previewSchedule(time, minutes), null);
+  }
 });

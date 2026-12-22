@@ -22,6 +22,7 @@ import { AccountabilityService } from '../events.ts';
 import type { EvidenceInvalidator } from '../hooks.ts';
 import { PlanService } from '../plans/service.ts';
 import type { PlanStore } from '../plans/store.ts';
+import { eventRouter } from './event-router.ts';
 import { createDRouter } from '../router.ts';
 import type { AutonomyPolicy, CommitContext, Draft } from '@wellloop/contracts/types';
 import type { StatsProvider } from '../stats.ts';
@@ -342,6 +343,7 @@ export function createDIntegration(
   };
 
   const router = createDRouter({
+    eventRouter: eventRouter(db, accountabilityStore, events, plans, now),
     content,
     plans,
     agent,

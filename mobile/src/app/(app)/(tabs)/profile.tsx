@@ -127,12 +127,12 @@ export default function ProfileScreen() {
           <Button label="变更与撤销" variant="secondary" onPress={() => router.push('/change')} />
         </>}
       </Card>
-      <Card title="行动提醒">
+      {!isDemoMode() && <Card title="行动提醒">
         <StateLine icon="i" text={supported ? reminderStatus : '可在 Android 设备上开启本地提醒。'} />
         {state.preferences && <KeyValue label="每日上限" value={state.preferences.reminderLimit + ' 次'} />}
         {state.preferences?.quietHours && <KeyValue label="免打扰" value={state.preferences.quietHours.start + '–' + state.preferences.quietHours.end} />}
         {supported && <Button label={enabled ? '关闭本机提醒' : '开启本机提醒'} onPress={toggleReminders} />}
-      </Card>
+      </Card>}
       {!isDemoMode() && summary && !submitted && <View style={{ gap: 10, paddingTop: 12, borderTopWidth: 1, borderColor: colors.border }}>
         <Text style={ui.section}>数据与隐私</Text>
         <Text style={ui.copy}>清除记录和删除账户都需要再次验证密码。操作完成后无法恢复。</Text>
@@ -178,6 +178,9 @@ export default function ProfileScreen() {
                 accessibilityLabel="账户密码"
                 value={password}
                 onChangeText={setPassword}
+                editable={!busy}
+                autoCapitalize="none"
+                autoCorrect={false}
                 secureTextEntry
                 placeholder="输入账户密码进行身份复核"
                 style={ui.field}

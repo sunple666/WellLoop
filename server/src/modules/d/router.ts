@@ -7,6 +7,7 @@ import type { PlanService } from './plans/service.ts';
 import type { AgentService } from './agent/service.ts';
 
 export interface DRouteDependencies {
+  eventRouter?: Router;
   content: ContentLibrary;
   plans: PlanService;
   agent: AgentService;
@@ -102,6 +103,8 @@ export function createDRouter(deps: DRouteDependencies): Router {
     const userId = await userOf(req, res, deps);
     res.json({ ok: true, data: { plan: deps.plans.getCurrentPlan(userId) } });
   });
+
+  if (deps.eventRouter) router.use('/events', deps.eventRouter);
 
   router.use((error: unknown, _req: Request, res: Response, next: NextFunction) => {
     if (isDomainError(error)) {

@@ -27,6 +27,7 @@ export function validateSlots(slots: AvailableSlot[]): string | null {
     if (!Array.isArray(slot.weekdays) || !slot.weekdays.length || slot.weekdays.some((d) => !Number.isInteger(d) || d < 1 || d > 7)) {
       return '星期须为 1（周一）到 7（周日）';
     }
+    if (new Set(slot.weekdays).size !== slot.weekdays.length) return "星期不能重复";
     sorted.push(`${slot.start}-${slot.end}:${[...slot.weekdays].sort().join(',')}`);
   }
   // 同星期时段不得重叠。
@@ -104,12 +105,12 @@ export function toPreferencesUpdate(
  */
 export type SampleTier = 'none' | 'observation' | 'analysis';
 export function sampleTier(validRecordCount: number): SampleTier {
-  if (!Number.isFinite(validRecordCount) || validRecordCount <= 0) return 'none';
+  if (!Number.isSafeInteger(validRecordCount) || validRecordCount <= 0) return 'none';
   if (validRecordCount < 3) return 'observation';
   return 'analysis';
 }
 
-/** 只有 source=agent/rule_template 的叙述属于可纠正解释；raw_stats 仅用于降级。 */
+/** 只有 source=agent 的叙述属于可纠正解释；raw_stats 仅用于降级。 */
 export function hasCorrectableHypothesis(review: ReviewView): boolean {
   return (
     sampleTier(review.stats.validRecordCount) === 'analysis' &&
@@ -192,8 +193,27 @@ export function minutesLabel(minutes: number): string {
 
 /** 校验草案模板满足 3–7 个不同 actionId（界面提示，最终由服务端门禁）。 */
 export function draftTemplateWarning(actionIds: string[]): string | null {
+  if (actionIds.some(id => !id?.trim())) return '行动编号不能为空';
   const unique = new Set(actionIds);
   if (unique.size < 3 || unique.size > 7) return '草案须包含 3 到 7 个不同行动';
   if (unique.size !== actionIds.length) return '草案包含重复行动';
   return null;
+}
+
+export function draftBlock(status: string, source: string, ids: string[]) {
+  if (status !== 'ready') return '草案已失效或已提交，请刷新计划。';
+  if (!['agent', 'rule_template'].includes(source)) return '此来源仅供参考，不能确认。';
+  return draftTemplateWarning(ids);
+}
+
+// 演示中只编辑时段与时长，不推断服务端风险或授权。
+export function previewSchedule(time: string, minutes: string): string | null {
+  const start = toMinutes(time);
+  if (start === null || !/^[1-9]\d*$/.test(minutes) || start + Number(minutes) > 1440) return null;
+  return time + ' · ' + minutes + ' 分钟';
+}
+
+export function hasChoices(options: {id: string}[]) {
+  return options.length >= 2 && options.every(o => o.id.trim()) &&
+    new Set(options.map(o => o.id)).size === options.length;
 }

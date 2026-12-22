@@ -226,3 +226,16 @@ B 先显示影响范围，A 在最终提交前安全保存编号和凭据。用�
 首次提交返回 CleanupStatus。立即完成为 200，等待重试为 202。pending → completed，失败进入 retrying，1 秒起指数退避至最多 5 分钟，重启续跑。受理后 15 分钟为活动库处理目标，逾期标记 overdue 并继续重试。完成后 7 天可查。目标时间不代表已清空所有历史备份。
 
 错误包括 400 VALIDATION_ERROR、401 INVALID_CREDENTIALS / UNAUTHENTICATED、403 REAUTH_REQUIRED、409 DATA_GENERATION_MISMATCH / IDEMPOTENCY_CONFLICT / CLEANUP_PENDING、429 RATE_LIMITED、503 CLEANUP_UNAVAILABLE。身份复核沿用认证限流。客户端不打印原始凭据，清除结果未知不能显示成功。
+
+## 9. B 端复盘联调约定
+
+共享类型见 `packages/contracts/src/m2.ts`。
+
+- B 先读周统计。有效记录至少 3 条再向 `/agent/weekly-review` 发送 `{weekStart}`，响应为含障碍分析的 `ReviewView`，不重复生成分析。周、样本量或证据修订不一致时退回统计。确认和纠正使用响应的 `analysisId`，按 `BarrierConfirmRequest` 提交，成功后更新复盘并丢弃旧方案。
+- `GET /events` 返回 `{events: EventView[]}`，延后与正式处理分别返回 `{event: EventView}`。核对编号、状态后才更新。拉取列表不等于用户看到了提示。
+- `POST /agent/adjustments` 发送 `{}`，返回 `AdjustmentOptionsResponse`。正式模式通过 `/plans/decisions` 提交 `accept`、`keep` 或 `reject`，核对 `PlanDecisionResponse.requestId`。修改所需的完整模板和风险预览尚未提供，禁止用时间和时长代替模板提交。
+
+### 待办处理
+- POST /events/:id/defer 接收空对象。重复延后不延长等待时间。
+- POST /events/:id/resolve 使用 EventResolveInput。keep 必须提供原因，adjust 和 pause 传 null。adjust 只记录意向，pause 明确确认后暂停同一目标的当前计划。相同决定重试返回原回执。
+- POST /events/:id/feedback 使用 EventFeedbackInput，返回 {feedbackId: string | null}。displayed=false 不计入展示。deferred 和 accepted 只在延后或正式处理成功后上报，表示对待办的响应，不授权修改计划。关闭和忽略不重置计数。

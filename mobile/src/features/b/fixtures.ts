@@ -167,6 +167,7 @@ export const demoStats: WeekStats = {
 
 /** 低样本场景：1–2 条只展示观察，不产生障碍归因。 */
 export const demoLowSampleReview: ReviewView = {
+  analysisId: null,
   stats: { ...demoEmptyStats, dueCount: 2, validRecordCount: 2 },
   narrative: [
     { id: 'n-obs-1', source: 'raw_stats', kind: 'observation', text: '演示观察：本周已到期 2 次，样本不足，暂不判断障碍。' },
@@ -177,6 +178,7 @@ export const demoLowSampleReview: ReviewView = {
 
 /** 达标样本（≥3 条不同实例）场景：允许纠正障碍假设。 */
 export const demoReview: ReviewView = {
+  analysisId: 'n-hyp-1',
   stats: demoStats,
   narrative: [
     { id: 'n-obs-1', source: 'rule_template', kind: 'observation', text: '事实：本周已到期 7 次，完成 4 次，完成率约 57%。' },
