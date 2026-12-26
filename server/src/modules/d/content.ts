@@ -124,7 +124,11 @@ export class ContentLibrary {
   }
 
   listHealthContent(topicCode?: string): HealthContent[] {
-    return [...this.health.values()]
+    const latest = new Map<string, HealthContent>();
+    for (const item of this.health.values()) {
+      if (item.version > (latest.get(item.id)?.version ?? 0)) latest.set(item.id, item);
+    }
+    return [...latest.values()]
       .filter((item) => item.reviewStatus === 'approved')
       .filter((item) => (topicCode ? item.topicCode === topicCode : true))
       .sort((a, b) => a.topicCode.localeCompare(b.topicCode) || a.id.localeCompare(b.id));

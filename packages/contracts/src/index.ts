@@ -11,3 +11,5 @@ export type * from './reliability.ts';
 export type * from './feedback.ts';
 export type * from './cleanup.ts';
 export type * from './m2.ts';
+export { keepReasons, rejectReasons } from './m2.ts';
+export * from './reasons.ts';

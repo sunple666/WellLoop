@@ -1,3 +1,4 @@
+import {OtherReason,useOtherReason} from '../../components/OtherReason';
 import type { Instance, ReasonCode, RecordState, RecordStatus, TodayResult } from '@wellloop/contracts/types';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useRef, useState } from 'react';
@@ -19,7 +20,7 @@ const reasons: { code: ReasonCode | null; label: string }[] = [
   { code: 'other', label: '其他' },
 ];
 const statusLabels = { completed: '已完成', skipped: '已跳过', postponed: '已推迟' };
-type Selection = { id: string; kind: 'skip' } | { id: string; kind: 'postpone'; times: string[] };
+type Selection = { id: string; kind: 'skip'; other?: boolean } | { id: string; kind: 'postpone'; times: string[] };
 
 
 function describe(record: RecordState | null, zone: string) {
@@ -30,6 +31,7 @@ function describe(record: RecordState | null, zone: string) {
 }
 
 export function TodayScreen() {
+  const other = useOtherReason();
   const { state, store, prompts, setPrompts, foreground } = useToday();
   const { reminder } = useLocalSearchParams<{ reminder?: string }>();
   const { queue, goalTitle, error, message } = state;
@@ -59,7 +61,7 @@ export function TodayScreen() {
 
   function record(instance: Instance, status: RecordStatus, reasonCode: ReasonCode | null = null, postponedTo: string | null = null) {
     setSelection(undefined);
-    store.record(instance, { status, reasonCode, postponedTo });
+    store.record(instance, { status, reasonCode, postponedTo, ...(reasonCode==='other'?other.detail:{}) });
   }
   function showPostpone(instance: Instance, day: TodayResult) {
     if (!state.preferences) return;
@@ -202,12 +204,19 @@ export function TodayScreen() {
                 <View style={styles.actions}>
                 {selection.kind === 'skip' ? reasons.map(reason =>
                   <Button key={reason.code ?? 'none'} secondary label={reason.label}
-                    onPress={() => record(instance, 'skipped', reason.code)} />
+                    onPress={() => {
+                      if(reason.code==='other'){other.reset();setSelection({id:instance.id,kind:'skip',other:true});}
+                      else record(instance,'skipped',reason.code);
+                    }} />
                 ) : selection.times.map(time =>
                   <Button key={time} secondary label={localTime(time, today.timezone)}
                     onPress={() => record(instance, 'postponed', null, time)} />
                 )}
                 </View>
+                {selection.kind==='skip' && selection.other && <>
+                  <OtherReason state={other} />
+                  <Button label="确认跳过" disabled={!other.valid} onPress={()=>record(instance,'skipped','other')} />
+                </>}
                 {selection.kind === 'postpone' && selection.times.length === 0 &&
                   <Text style={styles.body}>今天已没有可推迟的时段。</Text>}
                 <Button secondary label="取消" onPress={() => setSelection(undefined)} />

@@ -31,10 +31,7 @@ function timeOf(minutes: number): string {
   return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
-function fitsSlot(
-  template: PlanTemplate,
-  preferences: CommitContext['preferences'],
-): boolean {
+function fitsSlot(template: PlanTemplate, preferences: CommitContext['preferences']): boolean {
   const start = minutesOf(template.startTime);
   const end = start + template.durationMinutes;
   return preferences.availableSlots.some(
@@ -46,10 +43,7 @@ function fitsSlot(
 }
 
 /** Deterministic rule fallback for the initial plan; never invents actions. */
-export function generateInitialTemplates(
-  context: CommitContext,
-  content: ContentLibrary,
-): PlanTemplate[] {
+export function generateInitialTemplates(context: CommitContext, content: ContentLibrary): PlanTemplate[] {
   const topic = content.getTopic(context.goal.goalCode);
   const actions = content.searchApprovedActions({ topicCode: context.goal.goalCode });
   if (actions.length === 0) {
@@ -115,7 +109,7 @@ export function ruleBarrierAnalysis(stats: WeekStats): BarrierAnalysis {
   const hypotheses = stats.reasonCounts.slice(0, 2).map((reason, index) => ({
     id: `hyp_${index + 1}`,
     label: REASON_LABEL[reason.reasonCode],
-    evidence: [`本周结构化原因中出现 ${reason.count} 次`, `有效记录 ${stats.validRecordCount} 条`],
+    evidence: [`本周有 ${reason.count} 次跳过选择了这个原因。`],
     confidence: reason.count >= 5 ? ('high' as const) : ('medium' as const),
   }));
   if (hypotheses.length > 0) {
@@ -127,8 +121,7 @@ export function ruleBarrierAnalysis(stats: WeekStats): BarrierAnalysis {
 }
 
 export function ruleWeeklyReview(stats: WeekStats): WeeklyReview {
-  const rate =
-    stats.completionRate === null ? '暂无完成率' : `${Math.round(stats.completionRate * 100)}%`;
+  const rate = stats.completionRate === null ? '暂无完成率' : `${Math.round(stats.completionRate * 100)}%`;
   const evidence = [
     `到期行动 ${stats.dueCount} 个`,
     `完成 ${stats.completedCount} 个`,
@@ -139,7 +132,7 @@ export function ruleWeeklyReview(stats: WeekStats): WeeklyReview {
     evidence.push(`${REASON_LABEL[reason.reasonCode]} ${reason.count} 次`);
   }
   if (stats.dueCount === 0) {
-    return { source: 'rule_template', narrative: '本周还没有到期行动，暂时无法复盘。', evidence };
+    return { source: 'rule_template', narrative: '本周的行动还未到期。可以先回顾已经记录的情况。', evidence };
   }
   if (stats.validRecordCount < 3) {
     return {
@@ -149,9 +142,7 @@ export function ruleWeeklyReview(stats: WeekStats): WeeklyReview {
     };
   }
   const topReason = stats.reasonCounts[0];
-  const suffix = topReason
-    ? ` 跳过原因中「${REASON_LABEL[topReason.reasonCode]}」出现最多。`
-    : '';
+  const suffix = topReason ? ` 跳过原因中「${REASON_LABEL[topReason.reasonCode]}」出现最多。` : '';
   return {
     source: 'rule_template',
     narrative: `本周到期 ${stats.dueCount} 个，完成 ${stats.completedCount} 个，完成率 ${rate}。${suffix}`,
@@ -164,11 +155,16 @@ function shiftOption(
   context: CommitContext,
   content: ContentLibrary,
   deltaMinutes: number,
+  onlyIndex?: number,
 ): PlanTemplate[] | null {
-  const shifted = plan.templates.map((template) => ({
-    ...template,
-    startTime: timeOf(minutesOf(template.startTime) + deltaMinutes),
-  }));
+  const shifted = plan.templates.map((template, index) =>
+    onlyIndex !== undefined && index !== onlyIndex
+      ? template
+      : {
+          ...template,
+          startTime: timeOf(minutesOf(template.startTime) + deltaMinutes),
+        },
+  );
   if (shifted.some((template) => !fitsSlot(template, context.preferences))) return null;
   try {
     validatePlanTemplates(shifted, content, context.preferences, context.goal.goalCode);
@@ -178,11 +174,7 @@ function shiftOption(
   }
 }
 
-function reduceOption(
-  plan: Plan,
-  context: CommitContext,
-  content: ContentLibrary,
-): PlanTemplate[] | null {
+function reduceOption(plan: Plan, context: CommitContext, content: ContentLibrary): PlanTemplate[] | null {
   const candidate = [...plan.templates].sort((a, b) => b.weekdays.length - a.weekdays.length)[0];
   if (!candidate || candidate.weekdays.length <= 1) return null;
   const reduced = plan.templates.map((template) =>
@@ -213,10 +205,7 @@ function substituteOption(
         maxDurationMinutes: template.durationMinutes,
         equivalenceGroup: current.equivalenceGroup ?? undefined,
       })
-      .find(
-        (action) =>
-          !used.has(action.actionId) && action.durationMinutes === template.durationMinutes,
-      );
+      .find((action) => !used.has(action.actionId) && action.durationMinutes === template.durationMinutes);
     if (!replacement) continue;
     const replaced = plan.templates.map((item) =>
       item.actionId === template.actionId
@@ -250,28 +239,67 @@ export function ruleAdjustmentOptions(
   context: CommitContext,
   content: ContentLibrary,
   barrierSummary: BarrierSummary[],
+  feedback: import('../../reasons.ts').Signal[] = [],
 ): AdjustmentOption[] {
   const basis = barrierSummary.find((item) => item.confirmed);
-  const evidence = basis
-    ? `已确认原因「${REASON_LABEL[basis.reasonCode]}」出现 ${basis.count} 次`
-    : '基于当前周模板与可用时段';
+  const latest = feedback[0];
+  const preference = feedback.find(
+    (item) => item.source === 'reject' || item.source === 'keep' || item.source === 'followup',
+  );
+  const scene = {
+    skip: '跳过行动',
+    confirm: '确认原因',
+    correction: '纠正原因',
+    keep: '保持原计划',
+    reject: '拒绝方案',
+    followup: '跟进提醒',
+  };
+  const evidence = latest
+    ? '近 28 天，' + scene[latest.source] + '时反馈「' + latest.category + '」' + latest.count + ' 次'
+    : basis
+      ? '你提到「' + REASON_LABEL[basis.reasonCode] + '」'
+      : '根据你的可用时间和每周安排';
   const raw: Array<{ label: string; rationale: string; templates: PlanTemplate[] }> = [];
+  if (preference?.reason === 'too_many_changes') {
+    for (const delta of [15, -15, 10, -10]) {
+      for (let i = plan.templates.length - 1; i >= 0; i--) {
+        const templates = shiftOption(plan, context, content, delta, i);
+        if (!templates) continue;
+        raw.push({
+          label: '只调整「' + templates[i]!.title + '」',
+          rationale:
+            '近 28 天，你有 ' +
+            preference.count +
+            ' 次反馈「一次改动太多」。只把这一项从 ' +
+            plan.templates[i]!.startTime +
+            ' 移至 ' +
+            templates[i]!.startTime +
+            '，其余安排不变。',
+          templates,
+        });
+        break;
+      }
+      if (raw.length === 2) break;
+    }
+  }
   for (const delta of [15, -15, 10, -10]) {
     if (raw.length >= 2) break;
     const templates = shiftOption(plan, context, content, delta);
     if (templates) {
       raw.push({
         label: delta > 0 ? `整体后移 ${delta} 分钟` : `整体提前 ${-delta} 分钟`,
-        rationale: `${evidence}；只移动时间，不改变行动与频率。`,
+        rationale: `${evidence}；在可用时段内错开原时间，保留行动和每周次数。`,
         templates,
       });
     }
   }
+  // A second time shift is useful only if there is no other feasible alternative.
+  const alternateShift = raw.splice(1, 1)[0];
   const reduced = reduceOption(plan, context, content);
-  if (reduced) {
+  if (reduced && (preference?.reason !== 'keep_frequency' || (!alternateShift && !raw.length))) {
     raw.push({
-      label: '减少一个每周时段',
-      rationale: `${evidence}；先降低频率，保留本周仍可执行的行动。`,
+      label: '每周少安排一次行动',
+      rationale: `${evidence}；每周少安排一次「${reduced.find((t, i) => t.weekdays.length !== plan.templates[i]?.weekdays.length)?.title}」，减少时间投入。`,
       templates: reduced,
     });
   }
@@ -283,6 +311,15 @@ export function ruleAdjustmentOptions(
       templates: substituted,
     });
   }
+  if (
+    latest &&
+    (latest.reason === 'too_demanding' || ['精力不足', '频率不合适', '难度过高'].includes(latest.category))
+  ) {
+    raw.sort((a, b) => Number(b.templates === reduced) - Number(a.templates === reduced));
+  } else if (preference?.reason === 'wrong_action') {
+    raw.sort((a, b) => Number(b.templates === substituted) - Number(a.templates === substituted));
+  }
+  if (raw.length < 2 && alternateShift) raw.push(alternateShift);
   if (raw.length < 2) {
     raw.push({
       label: '保持当前安排',

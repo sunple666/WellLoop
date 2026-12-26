@@ -1,6 +1,7 @@
 import type {
   CleanupProof, CleanupStatus, CleanupScope, PersonalData,
   PlanCommitRequest,
+  ReviewInsights, DecisionReason, ReasonDetail,
   Topic,
   Draft,
   Goal,
@@ -211,7 +212,11 @@ export async function fetchAdjustments(): Promise<AdjustmentOptionView[]> {
 }
 
 /** 修改方案后需重新预览校验；提交使用 requestId 幂等。 */
-export async function submitDecision(body: {
+export function previewAdjustment(optionId: string, revised: Plan['templates']) {
+  return apiRequest<AdjustmentOptionView>('/plans/adjustment-preview', { method: 'POST', body: {optionId, revised} });
+}
+
+export async function submitDecision(body: ReasonDetail & {
   requestId: string;
   optionId: string;
   decision: 'accept' | 'modify' | 'reject' | 'keep' | 'pause';
@@ -246,7 +251,7 @@ export async function deferEvent(id: string): Promise<EventView> {
 
 export async function resolveEvent(
   id: string,
-  body: { decision: 'adjust' | 'pause' | 'keep'; reasonCode: string | null },
+  body: ReasonDetail & { decision: 'adjust' | 'pause' | 'keep'; reasonCode: string | null },
 ): Promise<EventView> {
   if (isDemoMode()) return delay({ ...demoEvents[0], id, status: 'resolved', prompted: true });
   return apiRequest<{ event: EventView }>(`/events/${encodeURIComponent(id)}/resolve`, {
@@ -312,3 +317,10 @@ export const demoLabels = {
   source: DEMO_SOURCE_TITLE,
   url: DEMO_SOURCE_URL,
 };
+
+export function fetchInsights(){
+  return apiRequest<ReviewInsights>('/review/insights');
+}
+export function editFeedback(id:string,body: ReasonDetail & {action:'remove'|'correct';reasonCode?:DecisionReason|null}){
+  return apiRequest<ReviewInsights>(`/review/feedback/${encodeURIComponent(id)}`,{method:'POST',body});
+}

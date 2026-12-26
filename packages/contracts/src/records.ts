@@ -1,8 +1,9 @@
+import type { ReasonDetail } from './reasons.ts';
 import type { RecordStatus } from './common.ts';
 import type { Plan, PlannedInstance } from './plan-read.ts';
 
 export type ReasonCode = 'time_conflict' | 'too_tired' | 'forgot' | 'unsuitable' | 'other';
-export interface RecordState {
+export interface RecordState extends ReasonDetail {
   status: RecordStatus;
   reasonCode: ReasonCode | null;
   postponedTo: string | null;
@@ -29,7 +30,16 @@ export interface TodayResult {
   plan: Plan | null;
   instances: Instance[];
 }
+export interface WeekBreakdown {
+  daily: {date: string; due: number; completed: number; skipped: number}[];
+  periods: {period: string; due: number; completed: number}[];
+  actions: {actionId: string; title: string; due: number; completed: number}[];
+  longestStreak: number;
+  today: string;
+}
+
 export interface WeekStats {
+  breakdown?: WeekBreakdown;
   weekStart: string;
   timezone: string;
   dueCount: number;

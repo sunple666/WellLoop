@@ -52,7 +52,7 @@ test('C/D joint flow: content, settings gate, plan, today, records, events, post
   const topics = await call('/content/topics');
   assert.ok(topics.items.some((item: { code: string }) => item.code === 'reduce_sedentary'));
   const items = await call('/content/items?topic=reduce_sedentary');
-  assert.equal(items.items.length, 1);
+  assert.equal(items.items.length, 4);
 
   const goal = await call('/goal', {
     method: 'PUT',

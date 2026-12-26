@@ -11,7 +11,11 @@ test('D M2 flow: autonomy, review, barrier correction, adjustments, decisions, u
   const db = openDatabase(':memory:');
   let time = Date.parse('2026-12-08T08:00:00.000Z'); // 16:00 Asia/Shanghai
   const now = () => time;
-  const d = createDIntegration(db, { now });
+  const inputs = new Map<string, import('../src/modules/d/agent/input.ts').ModelInput>();
+  const d = createDIntegration(db, { now, model: { async run({task,input}) {
+    inputs.set(task,structuredClone(input));
+    return null;
+  } } });
   const { app } = createBackend(db, now, {
     settingsDependencies: d.settingsDependencies,
     planDependencies: d.planDependencies,
@@ -69,7 +73,7 @@ test('D M2 flow: autonomy, review, barrier correction, adjustments, decisions, u
     })
   ).plan;
   const today = await call('/today?date=2026-12-08');
-  const reasons = ['time_conflict', 'time_conflict', 'too_tired'];
+  const reasons = ['time_conflict', 'time_conflict', 'other'];
   for (let index = 0; index < 3; index += 1) {
     await call('/records/sync', {
       method: 'POST',
@@ -80,6 +84,7 @@ test('D M2 flow: autonomy, review, barrier correction, adjustments, decisions, u
         dataGeneration: 0,
         status: 'skipped',
         reasonCode: reasons[index],
+        ...(index === 2 ? {note:'下雨了-私密原文'} : {}),
         postponedTo: null,
         recordedAt: new Date(time).toISOString(),
       },
@@ -178,6 +183,39 @@ test('D M2 flow: autonomy, review, barrier correction, adjustments, decisions, u
   const refreshed = await call('/agent/adjustments', { method: 'POST', body: {} });
   assert.ok(refreshed.options.length >= 2);
   const acceptedOption = refreshed.options[0];
+  for (const [decision, reasonCode, expect] of [
+    ['keep', 'keep_frequency', 400],
+    ['reject', 'keep_frequency', 200],
+    ['keep', 'temporary_issue', 200],
+  ] as const) {
+    await call('/plans/decisions', {
+      method: 'POST', body: { requestId: randomUUID(), optionId: acceptedOption.id, decision, reasonCode }, expect,
+    });
+  }
+  const custom = {requestId:randomUUID(),optionId:acceptedOption.id,decision:'reject',reasonCode:'other',note:'最近加班-私密原文'};
+  await call('/plans/decisions',{body:{...custom,note:'  '},expect:400});
+  await call('/plans/decisions',{body:custom});
+  await call('/plans/decisions',{body:custom});
+  await call('/agent/weekly-review',{body:{}});
+  await call('/agent/adjustments',{body:{}});
+  for(const task of ['weekly_review','barriers','adjustments']){
+    const input=inputs.get(task)!;
+    const signals=input.recentFeedback!;
+    assert.equal(signals.find(item=>item.source==='skip' && item.category==='环境限制')?.count,1);
+    assert.equal(signals.find(item=>item.source==='reject' && item.category==='时间冲突')?.count,1);
+    assert.ok(signals.some(item=>item.source==='correction'));
+    assert.ok(signals.some(item=>item.source==='keep'));
+    assert.ok(signals.some(item=>item.reason==='keep_frequency'));
+    assert.ok(!JSON.stringify(input).includes('私密原文'));
+  }
+  const preview = await call('/plans/adjustment-preview', {
+    method: 'POST', body: { optionId: acceptedOption.id, revised: acceptedOption.templates },
+  });
+  assert.deepEqual(preview.changes, acceptedOption.changes);
+  await call('/plans/decisions', {
+    method: 'POST', body: { requestId: randomUUID(), optionId: acceptedOption.id, decision: 'modify' }, expect: 400,
+  });
+  assert.equal((await call('/plans/current')).plan.version, 1);
   const requestId = randomUUID();
   const decisionBody = {
     requestId,
@@ -194,6 +232,7 @@ test('D M2 flow: autonomy, review, barrier correction, adjustments, decisions, u
   const current = await call('/changes/current');
   assert.ok(current.change);
   assert.equal(current.change.undoable, true);
+  assert.equal((await call('/review/insights')).impact.availableBefore,0);
   assert.equal(current.change.nextPlanVersion, 2);
   assert.ok(current.change.changes.length > 0);
   assert.equal(current.change.source, 'rule_template');
@@ -205,6 +244,7 @@ test('D M2 flow: autonomy, review, barrier correction, adjustments, decisions, u
   });
   assert.equal(undone.plan.version, 3);
   assert.deepEqual(undone.plan.templates, initialPlan.templates);
+  assert.equal((await call('/review/insights')).impact,null);
   assert.equal((await call('/changes/current')).change, null);
 
   const paused = await call('/plans/pause', { method: 'POST', body: {} });
@@ -246,6 +286,8 @@ test('D M2 flow: autonomy, review, barrier correction, adjustments, decisions, u
     body: { decision: 'keep', reasonCode: 'forgot' },
   });
   assert.equal(resolved.event.status, 'resolved');
+  await call('/agent/weekly-review',{body:{}});
+  assert.ok(inputs.get('weekly_review')?.recentFeedback?.some(item=>item.source==='followup'));
 
   // Autonomy was balanced: low-risk maintenance may run automatically and is undoable.
   const auto = await d.m2.runAutomaticMaintenance(session.user.id);

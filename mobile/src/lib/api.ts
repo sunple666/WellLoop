@@ -49,7 +49,8 @@ export async function apiRequest<T>(
   const abort = () => controller.abort();
   if (signal?.aborted) abort();
   signal?.addEventListener('abort', abort);
-  const timeout = setTimeout(abort, 15000);
+  // Weekly review runs two sequential model tasks with 10 s deadlines.
+  const timeout = setTimeout(abort, path === '/agent/weekly-review' ? 25000 : 15000);
   let payload: ApiResponse<T> | undefined;
   try {
     response = await fetch(`${apiBaseUrl}${path}`, {

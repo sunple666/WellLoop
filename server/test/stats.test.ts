@@ -39,6 +39,12 @@ test('week counts only due non-retired instances; early completion and retries d
     assert.deepEqual(f.stats.getWeek('a'), { weekStart: '2026-12-07', timezone: 'UTC', dueCount: 4,
       completedCount: 2, completionRate: 0.5, validRecordCount: 4,
       reasonCounts: [{ reasonCode: 'forgot', count: 1 }], evidenceRevision: 4 });
+    const report = f.stats.getWeek('a', undefined, true).breakdown!;
+    assert.deepEqual(report.daily[0], { date: '2026-12-07', due: 4, completed: 2, skipped: 1 });
+    assert.equal(report.daily.length, 7);
+    assert.equal(report.longestStreak, 1);
+    assert.equal(report.periods[0]?.due, 4);
+    assert.equal(report.actions.reduce((n, a) => n + a.completed, 0), 2);
     f.setTime(TEST_NOW + 1);
     assert.equal(f.stats.getWeek('a').dueCount, 5);
     f.setTime(Date.parse('2026-12-07T13:10:00.000Z'));

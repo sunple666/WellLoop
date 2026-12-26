@@ -1,3 +1,4 @@
+import type { Signal } from '../../reasons.ts';
 import type {
   AgentTaskType,
   CommitContext,
@@ -18,6 +19,7 @@ export interface BarrierSummary {
  * record rows, free text, or other account data.
  */
 export interface ModelInput {
+  recentFeedback?: Signal[];
   task: AgentTaskType;
   goalCode: string;
   goalTitle: string;
@@ -29,6 +31,7 @@ export interface ModelInput {
   };
   stats: WeekStats;
   barrierSummary: Array<{ reasonCode: SkipReasonCode; count: number; confirmed: boolean }>;
+  candidates?: Array<{ actionId: string; actionVersion: number; title: string; durationMinutes: number }>;
   candidateActionIds: string[];
   currentTemplates: Array<{
     actionId: string;

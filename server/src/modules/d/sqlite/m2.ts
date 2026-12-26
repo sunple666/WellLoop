@@ -1,7 +1,10 @@
-import { randomUUID } from 'node:crypto';
+import { localDate } from '../../../lib/local-time.ts';
+import { otherDetail, saveReason, reasonLabels } from '../../reasons.ts';
+import { keepReasons, rejectReasons } from '@wellloop/contracts/types';
+import { createHash, randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type {
-  AdjustmentChange,
+  AdjustmentChange, ReviewInsights, DecisionReason,
   AdjustmentOptionView,
   AdjustmentOptionsResponse,
   AutonomyLevel,
@@ -74,6 +77,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isReasonCode(value: unknown): value is ReasonCode {
   return typeof value === 'string' && (SKIP_REASONS as string[]).includes(value);
+}
+
+function validDecisionReason(decision: unknown, value: unknown): boolean {
+  if (isReasonCode(value)) return true;
+  if (typeof value !== 'string') return false;
+  return (decision === 'keep' && Object.hasOwn(keepReasons, value)) ||
+    (decision === 'reject' && Object.hasOwn(rejectReasons, value));
 }
 
 function assertExactKeys(body: unknown, required: string[], optional: string[] = []): Record<string, unknown> {
@@ -486,9 +496,9 @@ export class M2Service {
       throw new ApiError(400, 'VALIDATION_ERROR', 'weekStart 必须是日期字符串', { field: 'weekStart' });
     }
     const context = ensureGoalContext(this.db, userId);
-    const stats = this.stats.getWeek(userId, weekStart);
+    const stats = this.stats.getWeek(userId, weekStart, true);
     const confirmed = this.confirmedBarriers(userId, context, stats);
-    const weekly = await this.agent.weeklyReview(userId, context);
+    const weekly = await this.agent.weeklyReview(userId, context, confirmed);
     const analysis = await this.agent.analyzeBarriers(userId, context, confirmed);
     const analysisId = this.persistAnalysis(userId, context, stats.weekStart, analysis);
     return this.reviewView(userId, context, stats, analysisId, analysis, weekly);
@@ -496,7 +506,7 @@ export class M2Service {
 
   async analyzeBarriers(userId: string): Promise<{ analysis: BarrierAnalysisView }> {
     const context = ensureGoalContext(this.db, userId);
-    const stats = this.stats.getWeek(userId);
+    const stats = this.stats.getWeek(userId, undefined, true);
     const confirmed = this.confirmedBarriers(userId, context, stats);
     const analysis = await this.agent.analyzeBarriers(userId, context, confirmed);
     const analysisId = this.persistAnalysis(userId, context, stats.weekStart, analysis);
@@ -512,7 +522,7 @@ export class M2Service {
   }
 
   confirmBarriers(userId: string, input: unknown): ReviewView {
-    const body = assertExactKeys(input, ['analysisId', 'reasonCode', 'isCorrection'], ['note']);
+    const body = assertExactKeys(input, ['analysisId', 'reasonCode', 'isCorrection'], ['note','topic']);
     if (typeof body.analysisId !== 'string' || !body.analysisId.trim()) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'analysisId 不合法', { field: 'analysisId' });
     }
@@ -547,6 +557,7 @@ export class M2Service {
     }
     const reasonCode = body.reasonCode as ReasonCode | null;
     const note = typeof body.note === 'string' ? body.note.trim() : '';
+    const detail = otherDetail(body);
     const existing = this.summaryRow(userId, context);
     const previousText = summaryText(existing);
     const nextText = note || (reasonCode ? REASON_LABEL[reasonCode] : previousText);
@@ -557,6 +568,8 @@ export class M2Service {
       previousText !== nextText;
     const nowIso = new Date(this.now()).toISOString();
     this.planStore.withTransaction(() => {
+      if (reasonCode && changed) saveReason(this.db,userId,context.dataGeneration,context.goal.id,
+        body.isCorrection ? 'correction' : 'confirm',reasonCode,this.now(),note,detail.topic);
       let evidenceRevision = context.evidenceRevision;
       if (changed) {
         evidenceRevision = invalidateEvidence(this.db, userId, {
@@ -592,7 +605,7 @@ export class M2Service {
         );
     });
     const refreshedContext = ensureGoalContext(this.db, userId);
-    const stats = this.stats.getWeek(userId);
+    const stats = this.stats.getWeek(userId, undefined, true);
     return this.reviewView(
       userId,
       refreshedContext,
@@ -603,6 +616,50 @@ export class M2Service {
     );
   }
 
+  private validOption(userId: string, optionId: string, context: CommitContext, current: Plan, nowMs: number) {
+    if (!optionId) {
+      throw new ApiError(400, 'VALIDATION_ERROR', '缺少 optionId', { field: 'optionId' });
+    }
+    const optionRow = this.db
+      .prepare('SELECT * FROM d_adjustment_option WHERE option_id = ? AND user_id = ?')
+      .get(optionId, userId) as Row | undefined;
+    if (!optionRow) throw new ApiError(404, 'NOT_FOUND', '调整方案不存在');
+    if (
+      Number(optionRow.data_generation) !== context.dataGeneration ||
+      Number(optionRow.evidence_revision) !== context.evidenceRevision ||
+      String(optionRow.goal_id) !== context.goal.id ||
+      String(optionRow.plan_id) !== current.id ||
+      Number(optionRow.plan_version) !== current.version ||
+      Date.parse(String(optionRow.expires_at)) <= nowMs
+    ) {
+      throw new ApiError(409, 'EVIDENCE_STALE', '调整方案已过期，请重新生成', {
+        currentEvidence: {
+          dataGeneration: context.dataGeneration,
+          goalRevision: context.goal.revision,
+          preferencesRevision: context.preferences.revision,
+          evidenceRevision: context.evidenceRevision,
+        },
+      });
+    }
+    return optionRow;
+  }
+
+  previewAdjustment(userId: string, input: unknown): AdjustmentOptionView {
+    const body = assertExactKeys(input, ['optionId', 'revised']);
+    if (typeof body.optionId !== 'string') throw new ApiError(400, 'VALIDATION_ERROR', '请选择方案');
+    const context = ensureGoalContext(this.db, userId);
+    const current = this.plans.getCurrentPlan(userId);
+    if (!current) throw new ApiError(404, 'NOT_FOUND', '当前没有正式计划');
+    this.validOption(userId, body.optionId, context, current, this.now());
+    const templates = normalizeTemplates(body.revised, this.content);
+    this.plans.validateTemplates(templates, context.preferences, context.goal.goalCode);
+    const view = this.toAdjustmentView(userId, context, current, {
+      id: body.optionId, label: '自定义安排', rationale: '按你修改的时间重新安排。', templates,
+    });
+    if (!view.changes.length) throw new ApiError(400, 'VALIDATION_ERROR', '与当前计划相同，无需调整');
+    return view;
+  }
+
   private toAdjustmentView(
     userId: string,
     context: CommitContext,
@@ -611,7 +668,6 @@ export class M2Service {
       id: string;
       label: string;
       rationale: string;
-      risk: RiskLevel;
       templates: PlanTemplate[];
     },
   ): AdjustmentOptionView {
@@ -625,6 +681,7 @@ export class M2Service {
     return {
       id: option.id,
       title: option.label,
+      templates: option.templates,
       summary: option.rationale,
       changes: diffTemplates(plan.templates, option.templates),
       rationale: option.rationale,
@@ -641,7 +698,7 @@ export class M2Service {
     const context = ensureGoalContext(this.db, userId);
     const plan = this.plans.getCurrentPlan(userId);
     if (!plan) throw new ApiError(409, 'PLAN_CHANGE_REQUIRED', '请先确认初始计划');
-    const stats = this.stats.getWeek(userId);
+    const stats = this.stats.getWeek(userId, undefined, true);
     const confirmed = this.confirmedBarriers(userId, context, stats);
     const rawOptions = await this.agent.suggestAdjustments(userId, context, plan.id, confirmed);
     if (rawOptions.length < 2) {
@@ -681,7 +738,7 @@ export class M2Service {
           nowIso,
           expiresAt,
         );
-        views.push(this.toAdjustmentView(userId, context, plan, storedOption));
+        views.push({...this.toAdjustmentView(userId, context, plan, storedOption), source:option.source});
       }
     });
     return { proposalId, options: views };
@@ -691,7 +748,7 @@ export class M2Service {
     const body = assertExactKeys(
       input,
       ['requestId', 'decision'],
-      ['optionId', 'reasonCode', 'revised'],
+      ['optionId', 'reasonCode', 'revised','note','topic'],
     ) as unknown as Partial<PlanDecisionInput> & { decision: string };
     if (typeof body.requestId !== 'string' || !body.requestId.trim()) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'requestId 不合法', { field: 'requestId' });
@@ -700,7 +757,7 @@ export class M2Service {
     if (!decisions.includes(body.decision as (typeof decisions)[number])) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'decision 不合法', { field: 'decision' });
     }
-    if (body.reasonCode !== undefined && body.reasonCode !== null && !isReasonCode(body.reasonCode)) {
+    if (body.reasonCode !== undefined && body.reasonCode !== null && !validDecisionReason(body.decision, body.reasonCode)) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'reasonCode 不合法', { field: 'reasonCode' });
     }
     if (body.optionId !== undefined && typeof body.optionId !== 'string') {
@@ -709,11 +766,13 @@ export class M2Service {
     const requestId = body.requestId.trim();
     const decision = body.decision as PlanDecisionInput['decision'];
     const optionId = body.optionId ?? '';
-    const reasonCode = (body.reasonCode ?? null) as ReasonCode | null;
+    const reasonCode = body.reasonCode ?? null;
+    const detail = otherDetail({...body});
     const payloadHash = JSON.stringify({
       optionId,
       decision,
       reasonCode,
+      ...(detail.note ? { topic: detail.topic, noteHash: createHash('sha256').update(detail.note).digest('hex') } : {}),
       revised: body.revised ?? null,
     });
     const nowMs = this.now();
@@ -729,35 +788,16 @@ export class M2Service {
       const context = ensureGoalContext(this.db, userId);
       const current = this.plans.getCurrentPlan(userId);
       if (!current) throw new ApiError(404, 'NOT_FOUND', '当前没有正式计划');
+      if (reasonCode && (decision === 'reject' || decision === 'keep')) {
+        saveReason(this.db,userId,context.dataGeneration,context.goal.id,decision,reasonCode,nowMs,detail.note,detail.topic);
+      }
       let resultPlan: Plan = current;
 
       if (decision === 'accept' || decision === 'modify') {
-        if (!optionId) {
-          throw new ApiError(400, 'VALIDATION_ERROR', '缺少 optionId', { field: 'optionId' });
-        }
-        const optionRow = this.db
-          .prepare('SELECT * FROM d_adjustment_option WHERE option_id = ? AND user_id = ?')
-          .get(optionId, userId) as Row | undefined;
-        if (!optionRow) throw new ApiError(404, 'NOT_FOUND', '调整方案不存在');
-        if (
-          Number(optionRow.data_generation) !== context.dataGeneration ||
-          Number(optionRow.evidence_revision) !== context.evidenceRevision ||
-          String(optionRow.goal_id) !== context.goal.id ||
-          String(optionRow.plan_id) !== current.id ||
-          Number(optionRow.plan_version) !== current.version ||
-          Date.parse(String(optionRow.expires_at)) <= nowMs
-        ) {
-          throw new ApiError(409, 'EVIDENCE_STALE', '调整方案已过期，请重新生成', {
-            currentEvidence: {
-              dataGeneration: context.dataGeneration,
-              goalRevision: context.goal.revision,
-              preferencesRevision: context.preferences.revision,
-              evidenceRevision: context.evidenceRevision,
-            },
-          });
-        }
+        const optionRow = this.validOption(userId, optionId, context, current, nowMs);
         let templates: PlanTemplate[];
-        if (decision === 'modify' && body.revised !== undefined) {
+        if (decision === 'modify') {
+          if (body.revised === undefined) throw new ApiError(400, 'VALIDATION_ERROR', '请先修改并预览方案');
           templates = normalizeTemplates(body.revised, this.content);
           this.plans.validateTemplates(templates, context.preferences, context.goal.goalCode);
         } else {
@@ -879,7 +919,7 @@ export class M2Service {
     if (plan.status !== 'active') {
       throw new ApiError(409, 'PLAN_CHANGE_REQUIRED', '暂停的计划不能自动维护');
     }
-    const stats = this.stats.getWeek(userId);
+    const stats = this.stats.getWeek(userId, undefined, true);
     const confirmed = this.confirmedBarriers(userId, context, stats);
     const options = await this.agent.suggestAdjustments(userId, context, plan.id, confirmed);
     for (const option of options) {
@@ -902,6 +942,47 @@ export class M2Service {
       }
     }
     return { applied: false, plan };
+  }
+
+  insights(userId:string):ReviewInsights {
+    const context=ensureGoalContext(this.db,userId);
+    const plan=this.plans.getCurrentPlan(userId);
+    const change=this.currentChange(userId).change;
+    const now=this.now();
+    const rows=this.db.prepare(`SELECT id,source,reason,category,created_at FROM d_reason_feedback
+      WHERE user_id=? AND data_generation=? AND goal_id=? AND created_at BETWEEN ? AND ? ORDER BY id DESC`)
+      .all(userId,context.dataGeneration,context.goal.id,now-28*86400000,now);
+    const feedback=rows.map(row=>({
+      id:String(row.id)+'-'+String(row.created_at),source:row.source as ReviewInsights['feedback'][number]['source'],
+      reason:row.reason as DecisionReason,category:String(row.category),
+      date:localDate(Number(row.created_at),context.preferences.timezone),
+    }));
+    const impact=plan && change && plan.id===change.planId && plan.version===change.nextPlanVersion
+      ? {...this.stats.impact(userId,plan.id,plan.version,change.createdAt),changes:change.changes} : null;
+    return {impact,feedback};
+  }
+
+  changeFeedback(userId:string,id:string,input:unknown) {
+    const body=assertExactKeys(input,['action'],['reasonCode','topic','note']);
+    const context=ensureGoalContext(this.db,userId);
+    this.planStore.withTransaction(()=>{
+      const now=this.now();
+      const row=this.db.prepare(`SELECT * FROM d_reason_feedback WHERE (id || '-' || created_at)=? AND user_id=? AND data_generation=? AND goal_id=?
+        AND created_at BETWEEN ? AND ?`).get(id,userId,context.dataGeneration,context.goal.id,now-28*86400000,now);
+      if(!row) throw new ApiError(404,'NOT_FOUND','反馈已过期或不存在');
+      if(body.action==='remove'){
+        this.db.prepare('DELETE FROM d_reason_feedback WHERE id=?').run(Number(row.id));
+      } else if(body.action==='correct'){
+        const decision=row.source==='followup'?'keep':row.source;
+        const code=body.reasonCode;
+        if(!validDecisionReason(decision,code)) throw new ApiError(400,'VALIDATION_ERROR','请重新选择原因');
+        const detail=otherDetail(body);
+        this.db.prepare('UPDATE d_reason_feedback SET reason=?,category=?,note=? WHERE id=?')
+          .run(String(code), detail.topic ?? reasonLabels[code as DecisionReason],detail.note ?? null,Number(row.id));
+      } else throw new ApiError(400,'VALIDATION_ERROR','请选择更正或移除');
+      invalidateEvidence(this.db,userId,{changeId:randomUUID(),dataGeneration:context.dataGeneration,cause:'barrier_corrected'});
+    });
+    return this.insights(userId);
   }
 
   currentChange(userId: string): { change: CurrentChangeView | null } {
@@ -977,22 +1058,28 @@ export class M2Service {
   }
 
   resolveEvent(userId: string, eventId: string, input: unknown): { event: EventView } {
-    const body = assertExactKeys(input, ['decision', 'reasonCode']);
+    const body = assertExactKeys(input, ['decision', 'reasonCode'],['note','topic']);
     if (!['adjust', 'pause', 'keep'].includes(String(body.decision))) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'decision 不合法', { field: 'decision' });
     }
-    if (body.reasonCode !== null && !isReasonCode(body.reasonCode)) {
+    if (body.reasonCode !== null && !validDecisionReason(body.decision, body.reasonCode)) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'reasonCode 不合法', { field: 'reasonCode' });
     }
     const now = new Date(this.now());
     return this.planStore.withTransaction(() => {
+      const detail = otherDetail(body);
       const event = this.events.resolve(
         userId,
         eventId,
         body.decision as EventResolveInput['decision'],
-        body.reasonCode as ReasonCode | null,
+        body.reasonCode as EventResolveInput['reasonCode'],
         now,
       );
+      if (body.decision === 'keep' && body.reasonCode) {
+        const context = ensureGoalContext(this.db,userId);
+        saveReason(this.db,userId,context.dataGeneration,event.goalId,'followup',
+          body.reasonCode as NonNullable<EventResolveInput['reasonCode']>,now.getTime(),detail.note,detail.topic);
+      }
       if (body.decision === 'pause') {
         const current = this.plans.getCurrentPlan(userId);
         if (current && current.status === 'active') {

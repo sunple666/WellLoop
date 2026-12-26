@@ -1,3 +1,4 @@
+import { otherDetail } from '../reasons.ts';
 import type { ReasonCode, RecordSyncRequest } from '@wellloop/contracts/types';
 import { ApiError } from '../../lib/errors.ts';
 
@@ -28,12 +29,13 @@ export function parseRecordSync(input: unknown): RecordSyncRequest {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return invalid('record');
   const body = input as Record<string, unknown>;
   const keys = ['operationId', 'instanceId', 'baseRevision', 'dataGeneration', 'status', 'reasonCode', 'postponedTo', 'recordedAt'];
-  if (Object.keys(body).some(key => !keys.includes(key)) || keys.some(key => !Object.hasOwn(body, key))) return invalid('record');
+  if (Object.keys(body).some(key => !keys.includes(key) && !(body.reasonCode === 'other' && ['note','topic'].includes(key))) || keys.some(key => !Object.hasOwn(body, key))) return invalid('record');
   if (typeof body.instanceId !== 'string' || !body.instanceId || body.instanceId.trim() !== body.instanceId) return invalid('instanceId');
   if (typeof body.status !== 'string' || !['completed', 'skipped', 'postponed'].includes(body.status)) return invalid('status');
   if (body.reasonCode !== null && (body.status !== 'skipped' || !reasonCodes.includes(body.reasonCode as ReasonCode))) return invalid('reasonCode');
   if ((body.status === 'postponed' && body.postponedTo === null) || (body.status !== 'postponed' && body.postponedTo !== null)) return invalid('postponedTo');
   return {
+    ...otherDetail(body),
     operationId: operationId(body.operationId), instanceId: body.instanceId,
     baseRevision: revision(body.baseRevision, 'baseRevision'), dataGeneration: revision(body.dataGeneration, 'dataGeneration'),
     status: body.status as RecordSyncRequest['status'], reasonCode: body.reasonCode as ReasonCode | null,

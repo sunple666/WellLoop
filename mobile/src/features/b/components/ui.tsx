@@ -33,6 +33,7 @@ export const statusIcon = {
 export const DEMO_BANNER = '演示数据 · 非真实提交';
 
 export function Screen({
+  wide = false,
   title,
   subtitle,
   demo = false,
@@ -41,6 +42,7 @@ export function Screen({
   onRetry,
   children,
 }: {
+  wide?: boolean;
   title: string;
   subtitle?: string;
   demo?: boolean;
@@ -52,7 +54,7 @@ export function Screen({
   return (
     <ScrollView
       style={styles.screen}
-      contentContainerStyle={styles.content}
+      contentContainerStyle={[styles.content,wide && {maxWidth: 1020}]}
       keyboardShouldPersistTaps="handled"
       accessible={false}
     >
@@ -218,6 +220,7 @@ export function Button({
 
 /** 单选组：用于目标主题、方案选择、自主权级别等。 */
 export function ChoiceGroup<T extends string>({
+  compact = false,
   label,
   options,
   value,
@@ -225,6 +228,7 @@ export function ChoiceGroup<T extends string>({
   disabled = false,
 }: {
   label: string;
+  compact?: boolean;
   options: { value: T; label: string; icon?: string }[];
   value: T | null;
   onChange: (value: T) => void;
@@ -233,6 +237,7 @@ export function ChoiceGroup<T extends string>({
   return (
     <View style={{ gap: 8 }} accessibilityLabel={label}>
       <Text style={styles.fieldLabel}>{label}</Text>
+      <View style={compact ? {flexDirection:"row",flexWrap:"wrap",gap:8} : {gap:8}}>
       {options.map((option) => {
         const selected = value === option.value;
         return (
@@ -243,7 +248,7 @@ export function ChoiceGroup<T extends string>({
             accessibilityState={{ selected, disabled }}
             disabled={disabled}
             onPress={() => onChange(option.value)}
-            style={[styles.choice, selected ? styles.choiceSelected : null]}
+            style={[styles.choice, compact && {flexBasis:"47%",flexGrow:1,minWidth:210,paddingVertical:8}, selected ? styles.choiceSelected : null]}
           >
             <Text style={styles.choiceText}>
               {selected ? '✓ ' : '○ '}
@@ -253,6 +258,7 @@ export function ChoiceGroup<T extends string>({
           </Pressable>
         );
       })}
+      </View>
     </View>
   );
 }

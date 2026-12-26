@@ -8,6 +8,7 @@
  */
 import type {
   AutonomyLevel,
+  ReasonDetail,
   Topic,
   EventStatus,
   HealthContent,
@@ -49,6 +50,8 @@ export interface ReviewView {
 
 /** POST /agent/adjustments 的候选选项视图 */
 export interface AdjustmentOptionView {
+  source?: 'agent' | 'rule_template';
+  templates?: import("@wellloop/contracts/types").PlanTemplate[];
   id: string;
   title: string;
   /** 方案的一句话摘要 */
@@ -92,7 +95,7 @@ export interface ChangeView {
 }
 
 /** POST /barriers/confirm 与 POST /events/:id/resolve 共用 */
-export interface BarrierConfirmPayload {
+export interface BarrierConfirmPayload extends ReasonDetail {
   analysisId: string;
   reasonCode: string | null;
   isCorrection: boolean;

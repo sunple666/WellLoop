@@ -93,6 +93,8 @@ M1 不实现自动替换活动目标/偏好的隐式副作用，也不开放后�
 
 ## 4. 记录、幂等及统计
 
+**原因反馈** 选择 other 时，/records/sync、/barriers/confirm、/plans/decisions 和事件 resolve 要求 note 去空格后为 1–120 字，可传 topic（见 packages/contracts/src/reasons.ts），缺省由服务端分类。仅在提交成功后纳入分析。周报、障碍分析和调整建议接收当前用户、当前数据代次、同一目标近 28 天按场景、原因码、分类聚合的次数，按最近一次反馈排序。用户输入原文不传给模型。清除记录时同步清除反馈历史。
+
 同步请求示例（reasonCode 暂不说明用 null）：
 
 ```json
@@ -110,7 +112,7 @@ M1 不实现自动替换活动目标/偏好的隐式副作用，也不开放后�
 
 - 一个实例只有一份当前有效记录，revision 初始 0，每次实际状态写入加 1；推迟后完成可再次提交，新 operationId 配最新 baseRevision。已完成/跳过的更正入口后置，不在 M1 私自覆盖终态。
 - 终态再次修改返回 409 RECORD_FINALIZED。recordedAt 用于保留离线操作时间，服务端另保存接收时间，不允许凭客户端时间改变身份、清除代次、撤销期限或草案有效性。M2 的离线推迟须验证原操作时刻与原时段；若目标时间重连时已过，不安排过去通知，保持未完成并返回最新状态。
-- reasonCode 首版：`time_conflict / too_tired / forgot / unsuitable / other`，仅跳过可非空，other 不附自由文本；其余状态为 null。不说明使用 null，不拼造原因。
+- reasonCode 首版：`time_conflict / too_tired / forgot / unsuitable / other`，仅跳过可非空，other 必填 note，允许 topic；其余状态为 null。不说明使用 null，不拼造原因。
 - 推迟必须提供同一本地日、当前时刻之后的合法可用时点，不重叠、不跨日；C 调 D 校验并在同一事务更新实例时刻与记录，dueAt 随之更新。推迟不改变周模板，不计自动计划维护。其他状态 postponedTo=null。
 - M1 客户端按实例串行提交；A 的离线阶段按实例排队，收到前一操作结果后用最新 revision 提交后一操作，不把相同旧 revision 发给多个写入。冲突后展示服务端当前记录，由用户明确选择；不能自动改编号覆盖。
 - 去重作用域为当前账户加 operationId/requestId。先查原成功结果，再校验版本，避免重发被误判为旧 revision；同 ID 不同载荷返回 IDEMPOTENCY_CONFLICT。载荷比较采用结构化字段值，不依赖 JSON 键顺序。
@@ -239,14 +241,14 @@ B 先显示影响范围，A 在最终提交前安全保存编号和凭据。用�
 |POST `/agent/barriers`|`{}`|`{analysis: BarrierAnalysisView}`|同上，不生成叙述；保存分析 `analysisId`|
 |POST `/barriers/confirm`|`BarrierConfirmRequest` `{analysisId,reasonCode,isCorrection,note?}`|`ReviewView`|404 分析不存在；409 `EVIDENCE_STALE`（分析已过期/代次变化）；确认/纠正递增 `evidenceRevision`（cause=`barrier_corrected`），旧调整方案和旧草案立即失效|
 |POST `/agent/adjustments`|`{}`|`{proposalId, options: AdjustmentOptionView[]}`；至少 2 个|409 `PLAN_CHANGE_REQUIRED`（无正式计划或暂停）；503 `GENERATION_UNAVAILABLE`；每个选项重新校验并服务端重算风险；有效期 30 分钟；`templates` 不返回客户端，仅保存服务端用于确认|
-|POST `/plans/decisions`|`PlanDecisionInput` `{requestId,optionId,decision,reasonCode,revised?}`|`{requestId, plan}`|decision=`accept|modify|reject|keep|pause`；accept/modify 必须带有效 optionId（modify 可带 `revised` 模板重新校验）；`requestId` 幂等（同 ID 不同载荷 409 `IDEMPOTENCY_CONFLICT`）；旧方案/证据变化 409 `EVIDENCE_STALE`；已有撤销窗口未关闭 409 `UNDO_WINDOW_OPEN`；reject/keep 记录决定和原因，不改变计划|
+|POST `/plans/decisions`|`PlanDecisionInput` `{requestId,optionId,decision,reasonCode,revised?}`|`{requestId, plan}`|decision=`accept|modify|reject|keep|pause`；accept/modify 必须带有效 optionId（modify 可带 `revised` 模板重新校验）；`requestId` 幂等（同 ID 不同载荷 409 `IDEMPOTENCY_CONFLICT`）；旧方案/证据变化 409 `EVIDENCE_STALE`；已有撤销窗口未关闭 409 `UNDO_WINDOW_OPEN`；reject/keep 记录决定和原因，不改变计划。除原有跳过原因外，分别允许 contracts/src/m2.ts 中 rejectReasons、keepReasons 的键，专用原因不可跨决策使用，不计入跳过统计|
 |POST `/plans/pause`|`{}`|`{plan}`|无计划 404；幂等：已暂停返回当前计划；暂停时同步问责暂停计时，停止新实例|
 |POST `/plans/resume`|`{}`|`{plan}`|无计划 404；幂等：已激活返回当前计划；恢复时暂停时间不计入 7 天无记录|
 |GET `/changes/current`|无|`{change: CurrentChangeView \| null}`|只返回仍有 open 撤销窗口的最新变更；`undoable` 按服务器当前时间计算；包含差异 `changes`、原因、风险、来源和 `undoDeadline`|
 |POST `/changes/:id/undo`|`{requestId}`|`{requestId, plan}`|撤销创建恢复前一有效计划的新版本；`requestId` 幂等；窗口过期/已撤销 409 `UNDO_EXPIRED`；停用内容不可恢复 409 `CONTENT_NOT_APPROVED`|
 |GET `/events`|无|`{events: EventView[]}`|包含 pending/deferred/resolved；`prompted` 仅在实际上报展示后为 true；多阈值合并为同一事件|
 |POST `/events/:id/defer`|`{}`|`{event}`|稍后不改计划、不算正式决定、不重置计数；事件进入 deferred 保留待办|
-|POST `/events/:id/resolve`|`{decision:'adjust'|'pause'|'keep', reasonCode}`|`{event}`|事件 resolved；decision=pause 同时暂停当前计划；reasonCode 可为 null 或跳过原因枚举|
+|POST `/events/:id/resolve`|`{decision:'adjust'|'pause'|'keep', reasonCode}`|`{event}`|事件 resolved；decision=pause 同时暂停当前计划；reasonCode 可为 null 或跳过原因枚举，keep 也允许 keepReasons 中的键|
 |POST `/events/:id/feedback`|`{displayed:boolean, response:'deferred'|'closed'|'accepted'|'dismissed'}`|`{feedbackId: string \| null}`|`displayed=true` 才创建展示事实并标记 prompted；response 映射到 C 反馈投影（closed/dismissed→dismissed）；同一事件合并展示，重复反馈不重复创建展示|
 
 ### 9.1 示例
@@ -324,3 +326,18 @@ B 先显示影响范围，A 在最终提交前安全保存编号和凭据。用�
 - `M2Service.runAutomaticMaintenance(userId)` 只在选项低风险且 `allow*` 授权时调用 `PlanChangeService(mode=auto)` 生成计划新版本、审计和 24h 撤销窗口；未授权时返回 `applied=false` 不改计划。
 - 7 天无记录由 `M2Service.checkAccountability(now)` 周期执行（入口 `ACCOUNTABILITY_INTERVAL_MS`，默认 60000ms）；读取 C 当前目标/最新记录时间，计划或目标暂停时不计时；同一目标只保留一个未解决事件，多阈值合并。
 - 真实模型通过环境变量配置：`DEEPSEEK_API_KEY`（必需才启用）、`DEEPSEEK_MODEL`（默认 `deepseek-chat`）、`DEEPSEEK_BASE_URL`（默认 `https://api.deepseek.com`）。未配置或模型失败/超时按 Agent 服务规则回退 `rule_template`，不阻塞记录接口。
+
+### 复盘方案编辑
+
+POST /agent/adjustments 的每个选项可附带 templates（PlanTemplate[]）。POST /plans/adjustment-preview 接收 { optionId, revised: PlanTemplate[] }，复用归属、时效、计划版本和排期检查，仅返回 AdjustmentOptionView，不提交变更。用户明确确认后才向 POST /plans/decisions 发送 modify 和预览过的 revised，缺少 revised 返回 400。
+
+### 每周统计明细
+
+GET /stats/week 沿用 weekStart（当地周一），返回 WeekStats.breakdown。daily 按周一至周日列出 date、due、completed、skipped，periods 按本地计划开始时间 0–12、12–18、18–24 点分段，actions 按 actionId 和 title 汇总。各组仅统计已到期有效实例，推迟不计完成。longestStreak 为该周连续至少完成一项已到期行动的最长自然日数，today 为用户时区日期。记录数和原因仍包含提前提交的记录。历史周仅查统计，不改当前计划。
+
+### 复盘效果与个性化反馈
+
+- GET /review/insights 返回 ReviewInsights。impact 只比较当前计划及其紧邻的上一版本，撤销后不沿用上一次结果。仅计已到期行动，按偏好时区排除调整当天及尚未结束的今天，两侧截取相同数量的完整自然日，最多 7 天。分母为零不展示百分比。
+- feedback 只返回当前账号、当前数据代次、当前目标最近 28 天的反馈类别、原因码、日期、场景和反馈标识。原始说明不返回。
+- POST /review/feedback/:id 支持 action=correct（附 reasonCode，other 要求 note，可选 topic）或 remove。过期或不属于当前用户的反馈返回 404。成功后原分析和未应用的旧方案失效，返回最新 ReviewInsights。原始行动统计和已应用的计划不变。
+- /agent/adjustments 中的 source 标明 agent 或 rule_template，rationale 说明生成依据。

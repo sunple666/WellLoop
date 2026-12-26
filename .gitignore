@@ -17,3 +17,5 @@ mobile/ios/
 server/data/*
 !server/data/.gitkeep
 tmp-mobile-bundle/
+
+/ds api.txt

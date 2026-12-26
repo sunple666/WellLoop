@@ -1,3 +1,4 @@
+import { saveReason } from '../reasons.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import type { PlannedInstance, Preferences, RecordSyncResult, TodayResult } from '@wellloop/contracts/types';
 import { withTransaction } from '../../db/database.ts';
@@ -114,6 +115,9 @@ export function createRecordService(db: DatabaseSync, dependencies: PlanDependen
               Date.parse(snapshot.instance.dueAt) !== Date.parse(body.postponedTo!) + original.action.durationMinutes * 60000) {
             return planDependencyUnavailable('validateAndPostpone');
           }
+        }
+        if (body.reasonCode && context.goal) {
+          saveReason(tx,userId,context.dataGeneration,context.goal.id,'skip',body.reasonCode,time,body.note,body.topic);
         }
         const revision = currentInstance.recordRevision + 1;
         tx.prepare(`INSERT INTO records (user_id, data_generation, instance_id, revision, status, reason_code, postponed_to, recorded_at, received_at)

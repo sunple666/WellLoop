@@ -37,6 +37,7 @@ export interface AgentModel {
 }
 
 export interface AgentServiceOptions {
+  reasons?: (userId:string, context:CommitContext) => NonNullable<ModelInput['recentFeedback']>;
   model?: AgentModel | null;
   deadlineMs?: number;
 }
@@ -68,6 +69,7 @@ export class AgentService {
   private readonly plans: PlanService;
   private readonly content: ContentLibrary;
   private readonly stats: StatsProvider;
+  private readonly reasons: AgentServiceOptions['reasons'];
   private readonly model: AgentModel | null;
   private readonly deadlineMs: number;
   private readonly cancelEpochs = new Map<string, number>();
@@ -81,6 +83,7 @@ export class AgentService {
     this.plans = plans;
     this.content = content;
     this.stats = stats;
+    this.reasons = options.reasons;
     this.model = options.model ?? null;
     this.deadlineMs = options.deadlineMs ?? 10_000;
   }
@@ -159,6 +162,7 @@ export class AgentService {
     const stats = await this.stats.getWeekStats(userId);
     const plan = this.plans.getCurrentPlan(userId);
     const input = this.inputFor('barriers', context, stats, confirmed, plan);
+    input.recentFeedback = this.reasons?.(userId,context) ?? [];
     const toolbox = this.toolboxFor(userId, context);
     if (this.model) {
       try {
@@ -172,10 +176,11 @@ export class AgentService {
     return ruleBarrierAnalysis(stats);
   }
 
-  async weeklyReview(userId: string, context: CommitContext): Promise<WeeklyReview> {
+  async weeklyReview(userId: string, context: CommitContext, confirmed: BarrierSummary[] = []): Promise<WeeklyReview> {
     const stats = await this.stats.getWeekStats(userId);
     const plan = this.plans.getCurrentPlan(userId);
-    const input = this.inputFor('weekly_review', context, stats, [], plan);
+    const input = this.inputFor('weekly_review', context, stats, confirmed, plan);
+    input.recentFeedback = this.reasons?.(userId,context) ?? [];
     const toolbox = this.toolboxFor(userId, context);
     if (this.model) {
       try {
@@ -186,7 +191,13 @@ export class AgentService {
         // Fall through to raw statistics.
       }
     }
-    return ruleWeeklyReview(stats);
+    const review = ruleWeeklyReview(stats);
+    const latest = input.recentFeedback[0];
+    if (latest) {
+      const scene = {skip:'跳过行动',confirm:'确认原因',correction:'纠正原因',keep:'保留计划',reject:'拒绝方案',followup:'跟进反馈'};
+      review.narrative += ' 最近一次反馈（' + scene[latest.source] + '）是「' + latest.category + '」，近 28 天同类反馈共 ' + latest.count + ' 次。';
+    }
+    return review;
   }
 
   async suggestAdjustments(
@@ -201,6 +212,7 @@ export class AgentService {
     if (!plan) throw new DomainError('NOT_FOUND', '没有可调整的正式计划');
     const stats = await this.stats.getWeekStats(userId);
     const input = this.inputFor('adjustments', context, stats, confirmed, plan);
+    input.recentFeedback = this.reasons?.(userId,context) ?? [];
     const toolbox = this.toolboxFor(userId, context);
 
     if (this.model) {
@@ -218,12 +230,12 @@ export class AgentService {
             return false;
           }
         });
-        if (options.length >= 2) return options;
+        if (options.length >= 2) return options.map(option=>({...option,source:'agent' as const}));
       } catch {
         // Fall through to rule options.
       }
     }
-    return ruleAdjustmentOptions(plan, context, this.content, confirmed);
+    return ruleAdjustmentOptions(plan, context, this.content, confirmed, input.recentFeedback).map(option=>({...option,source:'rule_template' as const}));
   }
 
   private toolboxFor(userId: string, context: CommitContext): AgentToolbox {
@@ -258,7 +270,7 @@ export class AgentService {
     plan: Plan | null,
   ): ModelInput {
     const candidates = this.content.searchApprovedActions({ topicCode: context.goal.goalCode });
-    return buildModelInput(
+    const input = buildModelInput(
       task,
       context,
       stats,
@@ -267,6 +279,12 @@ export class AgentService {
       barriers,
       plan,
     );
+    if (task === 'initial_plan' || task === 'adjustments') {
+      input.candidates = candidates.map(({actionId, actionVersion, title, durationMinutes}) => ({
+        actionId, actionVersion, title, durationMinutes,
+      }));
+    }
+    return input;
   }
 
   private saveAgentDraft(

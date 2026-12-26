@@ -23,7 +23,7 @@ export function createRecordRouter(auth: AuthService, records: RecordService, st
     res.json({ ok: true, data: records.getOperation(getAuthContext(res).user.id, req.params.operationId) });
   });
   router.get('/stats/week', requireAuth(auth), (req, res) => {
-    res.json({ ok: true, data: stats.getWeek(getAuthContext(res).user.id, query(req.query, 'weekStart')) });
+    res.json({ ok: true, data: stats.getWeek(getAuthContext(res).user.id, query(req.query, 'weekStart'), true) });
   });
   return router;
 }

@@ -27,6 +27,7 @@ export interface BarrierAnalysis {
 }
 
 export interface AdjustmentOption {
+  source?: 'agent' | 'rule_template';
   id: string;
   label: string;
   rationale: string;

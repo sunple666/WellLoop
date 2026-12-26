@@ -1,3 +1,4 @@
+import { recentReasons } from '../../reasons.ts';
 import { randomUUID } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { Router } from 'express';
@@ -52,6 +53,7 @@ const PLAN_TABLES = [
   'd_adjustment_option',
 ];
 const RECORD_DERIVED_TABLES = [
+  'd_reason_feedback',
   'd_instance_override',
   'd_barrier_analysis',
   'd_barrier_summary',
@@ -196,10 +198,11 @@ export function createDIntegration(
   const planDependencies = createPlanDependencies(db);
   const statsService = createStatsService(db, planDependencies, now);
   const statsProvider: StatsProvider = {
-    getWeekStats: (userId) => statsService.getWeek(userId),
+    getWeekStats: (userId) => statsService.getWeek(userId, undefined, true),
   };
   const agent = new AgentService(plans, content, statsProvider, {
     model: options.model ?? null,
+    reasons: (userId, ctx) => recentReasons(db,userId,ctx.dataGeneration,ctx.goal.id,now()),
     deadlineMs: options.deadlineMs,
   });
   const changes = new PlanChangeService(plans, planStore, content, clock, invalidator);

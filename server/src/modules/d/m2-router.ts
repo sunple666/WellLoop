@@ -61,6 +61,11 @@ export function createDM2Router(deps: DM2RouteDependencies): Router {
     res.json({ ok: true, data: await m2.getAdjustments(userId, bodyOf(req)) });
   });
 
+  router.post('/plans/adjustment-preview', async (req, res) => {
+    const userId = await userOf(req, res, deps);
+    res.json({ ok: true, data: m2.previewAdjustment(userId, bodyOf(req)) });
+  });
+
   router.post('/plans/decisions', async (req, res) => {
     const userId = await userOf(req, res, deps);
     res.json({ ok: true, data: m2.submitDecision(userId, bodyOf(req)) });
@@ -74,6 +79,16 @@ export function createDM2Router(deps: DM2RouteDependencies): Router {
   router.post('/plans/resume', async (req, res) => {
     const userId = await userOf(req, res, deps);
     res.json({ ok: true, data: m2.setPlanPaused(userId, false) });
+  });
+
+  router.get('/review/insights', async (req,res)=>{
+    const userId=await userOf(req,res,deps);
+    res.json({ok:true,data:m2.insights(userId)});
+  });
+
+  router.post('/review/feedback/:id', async (req,res)=>{
+    const userId=await userOf(req,res,deps);
+    res.json({ok:true,data:m2.changeFeedback(userId,req.params.id,bodyOf(req))});
   });
 
   router.get('/changes/current', async (req, res) => {

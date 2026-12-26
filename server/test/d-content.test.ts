@@ -53,10 +53,13 @@ test('disabled actions disappear and can be rolled back to the previous version'
 test('health content is filterable by topic', () => {
   const content = new ContentLibrary();
   content.seedHealthContent(SEED_HEALTH_CONTENT);
-  assert.equal(content.listHealthContent().length, 3);
+  const first = SEED_HEALTH_CONTENT[0]!;
+  content.seedHealthContent([{ ...first, version: 1, title: 'old' }]);
+  assert.equal(content.listHealthContent().length, 12);
+  assert.equal(content.listHealthContent().find(item => item.id === first.id)?.version, 2);
   assert.deepEqual(
     content.listHealthContent('bedtime_prep').map((item) => item.id),
-    ['hc_bedtime'],
+    ['hc_bedtime', 'hc_bedtime_caffeine', 'hc_bedtime_room', 'hc_bedtime_weekend'],
   );
   assert.deepEqual(content.listHealthContent('missing'), []);
 });
