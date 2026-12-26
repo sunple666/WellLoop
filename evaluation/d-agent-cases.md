@@ -69,3 +69,5 @@ node server/test/cleanup-compiled-smoke.mjs
   - weekly_review：avg 1228，max 1386，[958, 1339, 1386]；全部 agent
   - adjustments：avg 3648，max 4052，[3082, 3810, 4052]；方案数正常，未回退
 - 结论：本轮全部 ≤8s（最大 4.05s，工具轮次和 token 明显下降）；样本仅 3 轮，仍需扩大样本复核。费用仍以 DeepSeek 控制台账单为准。
+
+- 真实 API 失败回退验证：使用无效 `DEEPSEEK_API_KEY` 运行 1 轮，DeepSeek HTTP 错误被捕获，4 类任务全部回退 `rule_template`，均成功返回、无未处理异常（耗时 86–395ms）。
