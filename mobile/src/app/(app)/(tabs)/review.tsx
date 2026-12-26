@@ -15,7 +15,7 @@ import { Text, TextInput, View } from 'react-native';
 import { normalizeReview } from '../../../features/b/review';
 import { ProgressRing } from '../../../components/Illustration';
 import { colors, ui } from '../../../components/ui';
-import type { ReasonCode, WeekStats } from '@wellloop/contracts/types';
+import type { AdjustmentPreviewView, PlanTemplate, ReasonCode, WeekStats } from '@wellloop/contracts/types';
 import {
   ApiError,
   confirmBarriers,
@@ -23,6 +23,7 @@ import {
   fetchAdjustments,
   fetchEvents, reportEventFeedback,
   fetchReview,
+  previewAdjustment,
   getOrCreateRequestId,
   isDemoMode,
   clearRequestId,
@@ -125,14 +126,22 @@ function ReviewContent({ reload }: { reload: () => void }) {
   const [time, setTime] = useState('');
   const [minutes, setMinutes] = useState('');
   const [preview, setPreview] = useState<string | null>(null);
+  const [editedTemplates, setEditedTemplates] = useState<PlanTemplate[] | null>(null);
+  const [templatePreview, setTemplatePreview] = useState<AdjustmentPreviewView | null>(null);
   const selected = options.find(o => o.id === selectedOption);
   const openEvents = events.filter(event => event.status !== 'resolved');
   const edited = !!(time || minutes);
+  const modified = !isDemoMode() && !!selected?.templates && !!editedTemplates &&
+    JSON.stringify(editedTemplates) !== JSON.stringify(selected.templates);
+  const hasEdit = isDemoMode() ? edited : modified;
   const reasonChoices = REASON_CODES.map(value => ({ value, label: reasonCodeLabels[value] }));
   function select(id: string | null) {
+    const option = options.find(o => o.id === id);
     setSelectedOption(id);
     setDecisionReason(null);
     setPreview(null);
+    setTemplatePreview(null);
+    setEditedTemplates(option?.templates ? option.templates.map(t => ({ ...t, weekdays: [...t.weekdays], source: { ...t.source } })) : null);
     setTime('');
     setMinutes('');
     setError(null);
@@ -150,6 +159,23 @@ function ReviewContent({ reload }: { reload: () => void }) {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    if (!eventsLoaded) return;
+    const unseen = events.filter(event => event.status !== 'resolved' && !event.prompted);
+    if (!unseen.length) return;
+    let active = true;
+    void Promise.all(unseen.map(event =>
+      reportEventFeedback(event.id, { displayed: true }).catch(() => {}),
+    )).then(() => {
+      if (active) {
+        setEvents(previous => previous.map(event =>
+          unseen.some(item => item.id === event.id) ? { ...event, prompted: true } : event,
+        ));
+      }
+    });
+    return () => { active = false; };
+  }, [eventsLoaded, events]);
 
   const tier: SampleTier = review ? sampleTier(review.stats.validRecordCount) : 'none';
   const canCorrect = review ? hasCorrectableHypothesis(review) : false;
@@ -242,8 +268,25 @@ function ReviewContent({ reload }: { reload: () => void }) {
     }
   }
 
-  function handlePreview() {
-    if (!isDemoMode() || !selected || busy) return;
+  async function handlePreview() {
+    if (busy) return;
+    if (!isDemoMode()) {
+      if (!editedTemplates) return;
+      setBusy(true);
+      setError(null);
+      try {
+        const result = await previewAdjustment(editedTemplates);
+        setTemplatePreview(result);
+        if (!result.valid) setError(result.invalidReason ?? '修改后的方案未通过校验');
+      } catch (e) {
+        setTemplatePreview(null);
+        setError(e instanceof Error ? e.message : '方案预览失败');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+    if (!selected) return;
     const value = previewSchedule(time, minutes);
     setPreview(value);
     setError(value ? null : '请输入 HH:mm 和正整数分钟，结束时间不能跨日。');
@@ -261,12 +304,12 @@ function ReviewContent({ reload }: { reload: () => void }) {
       return;
     }
     if (busy || !hasChoices(options)) return;
-    if (decision === 'modify' && (!preview || preview !== previewSchedule(time, minutes))) return;
-    if (decision === 'accept' && edited) return;
+    if (decision === 'modify' && isDemoMode() && (!preview || preview !== previewSchedule(time, minutes))) return;
+    if (decision === 'modify' && !isDemoMode() && (!modified || !templatePreview?.valid)) return;
+    if (decision === 'accept' && hasEdit) return;
     const reasonCode = decision === 'keep' || decision === 'reject' ? decisionReason : null;
     if ((decision === 'keep' || decision === 'reject') && !reasonCode) return setError('请先选择原因');
-    if (decision === 'modify' && !isDemoMode()) return;
-    const revised = decision === 'modify' ? { time, minutes: Number(minutes) } : undefined;
+    const revised = decision === 'modify' ? (isDemoMode() ? { time, minutes: Number(minutes) } : editedTemplates) : undefined;
     const scope = JSON.stringify([ADJUSTMENT_SCOPE, option.id, decision, reasonCode, revised]);
     const id = getOrCreateRequestId(scope);
     setError(null);
@@ -322,7 +365,7 @@ function ReviewContent({ reload }: { reload: () => void }) {
           ) : null}
 
           {!statsUnavailable && tier === 'analysis' && <Card title="解释与依据（假设，非结论）">
-            {review.narrative.filter(s => s.kind !== 'barrier_hypothesis' || (canCorrect && s.source === 'agent')).map((segment, index) => (
+            {review.narrative.filter(s => s.kind !== 'barrier_hypothesis' || (canCorrect && ['agent', 'rule_template'].includes(s.source))).map((segment, index) => (
               <StateLine
                 key={segment.id + index}
                 tone={segment.source === 'raw_stats' ? 'warning' : 'info'}
@@ -439,10 +482,35 @@ function ReviewContent({ reload }: { reload: () => void }) {
               <TextInput style={ui.field} editable={!busy} accessibilityLabel="时长（分钟）" placeholder="时长（分钟）"
                 keyboardType="number-pad" value={minutes} onChangeText={v => { setMinutes(v); setPreview(null); setError(null); }} />
               {edited && <Button label="检查并预览" variant="secondary" disabled={busy} onPress={handlePreview} />}
-              {preview && isDemoMode() && <StateLine tone="warning" icon="!" text={'演示预览 ' + preview + '，仅检查时间格式。'} />}
-              </> : <Text style={ui.copy}>请核对变更和风险后确认。当前仅支持原方案，暂不支持修改后预览。</Text>}
-              <Button label={(edited ? '确认修改' : '确认接受建议') + (isDemoMode() ? '（演示）' : '')} loading={busy}
-                disabled={!selected.valid || (edited && !preview)} onPress={() => handleDecision(edited ? 'modify' : 'accept')} />
+              {preview && <StateLine tone="warning" icon="!" text={'演示预览 ' + preview + '，仅检查时间格式。'} />}
+              </> : selected.templates?.length && editedTemplates ? <>
+              <Text style={ui.copy}>可直接确认建议，或修改各行动的开始时间和时长，预览通过后再提交。退出不会提交决定。</Text>
+              {editedTemplates.map((template, index) => (
+                <View key={template.actionId}>
+                  <Text style={ui.copy}>{template.title}</Text>
+                  <TextInput style={ui.field} editable={!busy} accessibilityLabel={template.title + '开始时间'}
+                    placeholder="HH:mm" value={template.startTime}
+                    onChangeText={v => {
+                      setEditedTemplates(previous => previous?.map((item, i) => i === index ? { ...item, startTime: v } : item) ?? null);
+                      setTemplatePreview(null); setError(null);
+                    }} />
+                  <TextInput style={ui.field} editable={!busy} accessibilityLabel={template.title + '时长（分钟）'}
+                    placeholder="分钟" keyboardType="number-pad" value={String(template.durationMinutes)}
+                    onChangeText={v => {
+                      setEditedTemplates(previous => previous?.map((item, i) => i === index ? { ...item, durationMinutes: Number(v) } : item) ?? null);
+                      setTemplatePreview(null); setError(null);
+                    }} />
+                </View>
+              ))}
+              {modified && <Button label="检查并预览" variant="secondary" disabled={busy} onPress={handlePreview} />}
+              {templatePreview && <StateLine tone={templatePreview.valid ? 'info' : 'warning'} icon={templatePreview.valid ? 'i' : '!'}
+                text={templatePreview.valid
+                  ? '预览通过' + (templatePreview.changes.length ? '：' + templatePreview.changes.map(change => change.field + ' ' + change.before + ' → ' + change.after).join('；') : '')
+                  : (templatePreview.invalidReason ?? '修改后的方案未通过校验')} />}
+              </> : <Text style={ui.copy}>请核对变更和风险后确认。当前方案不支持修改，可重新生成方案。</Text>}
+              <Button label={(hasEdit ? '确认修改' : '确认接受建议') + (isDemoMode() ? '（演示）' : '')} loading={busy}
+                disabled={!selected.valid || (hasEdit && !(isDemoMode() ? preview : templatePreview?.valid))}
+                onPress={() => handleDecision(hasEdit ? 'modify' : 'accept')} />
               <Button label="取消选择" variant="secondary" disabled={busy} onPress={() => select(null)} />
               <ChoiceGroup<ReasonCode> label="拒绝或保持的原因" options={reasonChoices} disabled={busy}
                 value={decisionReason} onChange={setDecisionReason} />

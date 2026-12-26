@@ -110,7 +110,7 @@ export function ruleBarrierAnalysis(stats: WeekStats): BarrierAnalysis {
       questions.push({ id: 'q_main', text: '最近一次没完成时，最主要的原因是哪一个？' });
       questions.push({ id: 'q_plan', text: '如果把行动缩短或换到更晚，是否更容易执行？' });
     }
-    return { source: 'raw_stats', sampleCount: stats.validRecordCount, hypotheses: [], questions };
+    return { source: 'rule_template', sampleCount: stats.validRecordCount, hypotheses: [], questions };
   }
   const hypotheses = stats.reasonCounts.slice(0, 2).map((reason, index) => ({
     id: `hyp_${index + 1}`,
@@ -123,7 +123,7 @@ export function ruleBarrierAnalysis(stats: WeekStats): BarrierAnalysis {
   } else {
     questions.push({ id: 'q_keep', text: '本周哪些时段最容易执行？可以把行动集中到这些时段。' });
   }
-  return { source: 'raw_stats', sampleCount: stats.validRecordCount, hypotheses, questions };
+  return { source: 'rule_template', sampleCount: stats.validRecordCount, hypotheses, questions };
 }
 
 export function ruleWeeklyReview(stats: WeekStats): WeeklyReview {
@@ -139,11 +139,11 @@ export function ruleWeeklyReview(stats: WeekStats): WeeklyReview {
     evidence.push(`${REASON_LABEL[reason.reasonCode]} ${reason.count} 次`);
   }
   if (stats.dueCount === 0) {
-    return { source: 'raw_stats', narrative: '本周还没有到期行动，暂时无法复盘。', evidence };
+    return { source: 'rule_template', narrative: '本周还没有到期行动，暂时无法复盘。', evidence };
   }
   if (stats.validRecordCount < 3) {
     return {
-      source: 'raw_stats',
+      source: 'rule_template',
       narrative: `本周已记录 ${stats.validRecordCount} 条有效记录，样本较少，先只做观察，不下结论。`,
       evidence,
     };
@@ -153,7 +153,7 @@ export function ruleWeeklyReview(stats: WeekStats): WeeklyReview {
     ? ` 跳过原因中「${REASON_LABEL[topReason.reasonCode]}」出现最多。`
     : '';
   return {
-    source: 'raw_stats',
+    source: 'rule_template',
     narrative: `本周到期 ${stats.dueCount} 个，完成 ${stats.completedCount} 个，完成率 ${rate}。${suffix}`,
     evidence,
   };

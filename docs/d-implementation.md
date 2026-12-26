@@ -1,12 +1,12 @@
 # D 模块实现与交接
 
 负责人：徐雨翔（GitHub `x-yy-x`）  
-日期：2026-12-19  
+日期：2026-12-21  
 范围：审核内容、计划/草案/实例、Agent 工作流、自主权与撤销、规则问责事件。  
 基线：`docs/api-contract.md`、`docs/development-plan.md` 第 6–7 节、`docs/tasks.md` D01–D07。  
 联调说明：`docs/d-handoff.md`、C 交接 `docs/handoffs/C01-C03.md`。
 
-> 当前 `integration/cd` 分支已把 D 接入 C 的 SQLite、认证、设置、记录、统计、反馈投影、清理和 outbox；真实模型与 M2 路由仍未接入。
+> 当前 `feat/d-m2` 分支在 `integration/abcd-local` 上补齐 M2 路由、自主权、障碍纠正、调整/决定/撤销、事件反馈、7 天调度与 DeepSeek 适配；无密钥仍回退规则模板。
 
 ## 1. 完成情况
 
@@ -55,13 +55,17 @@ server/src/modules/d/
     plan-store.ts         SqlitePlanStore
     accountability-store.ts SqliteAccountabilityStore
     plan-dependencies.ts  C03 PlanDependencies 适配
-    integration.ts        createDIntegration：C 依赖、清理、消费者、路由、worker 装配
+    integration.ts        createDIntegration：C 依赖、清理、消费者、路由装配
+    m2.ts                 M2Service：自主权、复盘、障碍、调整、决定、撤销、事件、调度、自动维护
+  m2-router.ts            M2 路由
+  agent/deepseek.ts       DeepSeek OpenAI 兼容适配器
   index.ts                导出
 
 server/migrations/
   202612081200_D_content_and_plans.sql
   202612081201_D_accountability.sql
   202612190003_D_integration.sql
+  202612210001_D_m2.sql
 
 server/test/
   d-*.test.ts             D 单元测试
@@ -116,3 +120,12 @@ npm run build:server
 3. **反馈空投影**：`/stats/feedback` 读取 D 反馈表；没有写入时返回真实 0/null，不是假数据；正式展示与响应写入在 M2 接入。
 4. **7 天无记录基线**：规则从 `registerGoal`/首次记录起算；当前集成尚无目标创建回调和周期任务，需要在 M2 前补。
 5. **移动端 tsconfig**：为共享 contracts 的 `.ts` 导出增加 `allowImportingTsExtensions`，需 A 确认 Expo 构建无影响。
+
+
+## 8. 2026-12-26 联调修复
+
+- 合并 B 最新整合分支后启用完整 M2 路由；新增调整预览接口 `POST /agent/adjustments/preview`，方案视图附带 `templates`。
+- 事件 API 对齐 B 约定：重复 defer 幂等；keep 必填原因；同决定重试幂等；feedback 可只上报 displayed，response 可选并按状态校验。
+- 正式接受/修改方案时写入 C 反馈投影的 accepted 响应和 followUps，后续执行指标不再恒为 0。
+- B 复盘页和 Today 页在真实展示事件时上报 displayed；无密钥/规则回退的 barrier_hypothesis 可纠正。
+- DeepSeek prompt 减少工具轮次；见 `evaluation/d-agent-cases.md` 复测记录。

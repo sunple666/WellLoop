@@ -57,6 +57,13 @@ function toChange(row: Row): ChangeView {
     undoDeadline: row.undo_deadline === null ? null : String(row.undo_deadline),
     before: parseTemplates(row.before_json),
     after: parseTemplates(row.after_json),
+    ...(row.source === undefined || row.source === null
+      ? {}
+      : { source: row.source as ChangeView['source'] }),
+    ...(row.reason === undefined || row.reason === null ? {} : { reason: String(row.reason) }),
+    ...(row.created_at === undefined || row.created_at === null
+      ? {}
+      : { createdAt: String(row.created_at) }),
   };
 }
 
@@ -266,8 +273,9 @@ export class SqlitePlanStore implements PlanStore {
     this.db
       .prepare(
         `INSERT OR REPLACE INTO d_plan_change
-          (user_id, change_id, plan_id, plan_version, risk, undo_deadline, before_json, after_json)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+          (user_id, change_id, plan_id, plan_version, risk, undo_deadline, before_json, after_json,
+           source, reason, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
       .run(
         userId,
@@ -278,6 +286,9 @@ export class SqlitePlanStore implements PlanStore {
         change.undoDeadline,
         JSON.stringify(change.before),
         JSON.stringify(change.after),
+        change.source ?? 'rule_template',
+        change.reason ?? '',
+        change.createdAt ?? '',
       );
   }
 

@@ -78,6 +78,9 @@ export interface ChangeView {
   undoDeadline: string | null;
   before: PlanTemplate[];
   after: PlanTemplate[];
+  source?: OutputSource;
+  reason?: string;
+  createdAt?: string;
 }
 
 export interface UndoWindow {

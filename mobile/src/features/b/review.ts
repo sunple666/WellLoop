@@ -11,7 +11,7 @@ export function normalizeReview(view: ReviewView, stats: WeekStats): ReviewView 
   const narrative = view.narrative.filter(n => n && typeof n.id === 'string' &&
     typeof n.text === 'string' && n.text.trim() && ['agent', 'rule_template'].includes(n.source) &&
     (n.kind === 'observation' || n.kind === 'suggestion' ||
-      (n.kind === 'barrier_hypothesis' && analysisId && n.source === 'agent')));
+      (n.kind === 'barrier_hypothesis' && analysisId && (n.source === 'agent' || n.source === 'rule_template'))));
   if (!narrative.length) throw new Error('智能解读不可用');
   const questions = narrative.some(n => n.kind === 'barrier_hypothesis')
     ? view.questions.filter(q => typeof q === 'string').slice(0, 2) : [];

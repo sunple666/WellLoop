@@ -1,6 +1,6 @@
 import { buildReview, comparable, checkedEvents, eventReceipt } from './review';
 import type {
-  PlanDecisionInput, PlanDecisionResponse, AdjustmentOptionsResponse,
+  PlanDecisionInput, PlanDecisionResponse, AdjustmentOptionsResponse, AdjustmentPreviewView, PlanTemplate,
   CleanupProof, CleanupStatus, CleanupScope, PersonalData,
   EventResolveInput, EventFeedbackInput,
   PlanCommitRequest,
@@ -227,9 +227,18 @@ export async function fetchAdjustments(): Promise<AdjustmentOptionView[]> {
   return comparable(result.options);
 }
 
+export async function previewAdjustment(templates: PlanTemplate[]): Promise<AdjustmentPreviewView> {
+  if (isDemoMode()) {
+    return delay({ valid: true, changes: [], risks: ['演示预览'], requiresExplicitConfirm: true, templates });
+  }
+  return apiRequest<AdjustmentPreviewView>('/agent/adjustments/preview', {
+    method: 'POST',
+    body: { templates },
+  });
+}
+
 export async function submitDecision(body: PlanDecisionInput): Promise<PlanDecisionResponse> {
   if (isDemoMode()) return delay({ plan: demoPlan, requestId: body.requestId });
-  if (body.decision === 'modify') throw new Error('服务端尚未提供修改预览，无法提交修改。');
   const result = await apiRequest<PlanDecisionResponse>('/plans/decisions', { method: 'POST', body });
   if (result?.requestId !== body.requestId || !result.plan?.id) throw new Error('回执不匹配，请重试查询。');
   return result;

@@ -1,14 +1,14 @@
 # WellLoop D 角色交接文档
 
 负责人：徐雨翔（GitHub `x-yy-x`）  
-日期：2026-12-19  
-联调分支：`integration/cd`（基于 `c-backend` `9578f83` 与 `feat/d-module` `78cf2e6` 合并）  
+日期：2026-12-21  
+分支：`feat/d-m2`（基于 `integration/abcd-local` `09a6d20`）  
 详细说明：[d-implementation.md](d-implementation.md)  
 评估用例：[../evaluation/d-agent-cases.md](../evaluation/d-agent-cases.md)
 
 ## 1. 一句话状态
 
-D 负责的内容库、正式计划/实例、四类 Agent 工作流、风险变更/撤销、问责事件已经用 SQLite 持久化并接入 C 的认证、设置、记录同步、统计、反馈投影、清理和事件 outbox。M1 主流程已在真实数据库上跑通；**真实模型调用和 M2 路由仍未接入**。
+D 的 M1 已接入 C 并在 `integration/abcd-local` 跑通；本分支补齐第二阶段 M2：自主权、周复盘/障碍纠正、调整建议、决定/暂停恢复、24h 撤销、问责事件与反馈、7 天无记录调度，以及 DeepSeek 环境变量适配和规则回退。**未配置 DEEPSEEK_API_KEY 时仍使用规则模板；真实模型评估需密钥后执行。**
 
 ## 2. 联调完成内容
 
@@ -99,3 +99,56 @@ node server/test/cleanup-compiled-smoke.mjs
 - [ ] 已确认障碍摘要表与纠正失效。
 - [ ] 7 天无记录定时/目标创建基线接线。
 - [ ] A/B 真机与页面联调、通知重排。
+
+
+## 8. 2026-12-21 M2 增量
+
+### 接口与共享类型
+
+- 新增 `packages/contracts/src/m2.ts` 并从 `index.ts` 导出：`AutonomyView`、`ReviewView`、`BarrierAnalysisView`、`AdjustmentOptionView`、`CurrentChangeView`、`EventView` 等。
+- `docs/api-contract.md` 新增第 9 节 M2 契约与 JSON 示例。
+- 路由在 `server/src/modules/d/m2-router.ts`，与 M1 路由一起由 `createDIntegration` 返回并挂载：
+  - GET/PUT `/autonomy`
+  - POST `/agent/weekly-review`、`/agent/barriers`、`/barriers/confirm`、`/agent/adjustments`
+  - POST `/plans/decisions`、`/plans/pause`、`/plans/resume`
+  - GET `/changes/current`；POST `/changes/:id/undo`
+  - GET `/events`；POST `/events/:id/defer`、`/resolve`、`/feedback`
+
+### 存储与行为
+
+- 迁移 `202612210001_D_m2.sql`：自主权 `revision`、`d_barrier_analysis`、`d_barrier_summary`、`d_adjustment_option`、`d_event_presentation`、变更来源/原因/时间列。
+- 自主权默认保守；PUT 校验级别上限和 `baseRevision`（409 `REVISION_CONFLICT`）；集成上下文实时读取。
+- 周复盘/障碍分析保存 `analysisId`；确认/纠正调用 C `invalidateEvidence(cause=barrier_corrected)`，旧调整方案返回 409 `EVIDENCE_STALE`，旧草案按证据戳失效。
+- 调整建议每次保存为服务端选项（30 分钟有效），至少两个；`POST /plans/decisions` 接受/修改通过 `PlanChangeService` 人工路径，拒绝/保持记录决定与原因，`requestId` 幂等。
+- 自动维护：`M2Service.runAutomaticMaintenance` 只在低风险且自主权允许时应用并开 24h 撤销窗口；未授权不改计划。
+- 事件反馈写入 C 的反馈展示投影表并递增 `feedbackRevision`；`displayed=true` 才记 prompted；closed/dismissed 映射为 dismissed。
+- 7 天无记录：`M2Service.checkAccountability` 读取 C 目标/最新记录时间，暂停目标或计划不计时；入口按 `ACCOUNTABILITY_INTERVAL_MS`（默认 60s）周期运行，同一目标合并为一个事件。
+- B 页面已接线：`fetchReview` 调用 `/agent/weekly-review`，复盘页事件列表和调整卡片在非演示模式也加载，`hasCorrectableHypothesis` 接受 agent/rule_template。
+
+### 真实模型（DeepSeek）
+
+- 新增 `server/src/modules/d/agent/deepseek.ts`：OpenAI 兼容 `/chat/completions`，支持五工具调用循环、10 秒总期限/一次重试（由 AgentService 控制）、超时/故障回退规则。
+- 环境变量（只放 `server/.env`，不提交）：
+  - `DEEPSEEK_API_KEY`：唯一必需项，未设置则不启用模型
+  - `DEEPSEEK_MODEL`：可选，默认 `deepseek-chat`
+  - `DEEPSEEK_BASE_URL`：可选，默认 `https://api.deepseek.com`
+- 未配置密钥时所有任务走 `rule_template`；配置后首次真实调用的时延/费用需按 D07 记录。
+- 2026-12-21 已用环境中的 DeepSeek 密钥跑 3 轮 × 4 类任务：12/12 成功，10/12 ≤8s，adjustments 最大 9.62s 超过 8s 目标；usage 78,793 tokens，费用待平台账单核对。详见 `evaluation/d-agent-cases.md`。
+
+### 新增验证
+
+- `server/test/d-m2.test.ts`：自主权校验/冲突、周复盘、障碍纠正后旧方案失效、调整方案、接受/重放幂等、当前变更、撤销、暂停/恢复、合并事件、反馈投影、自动维护与未授权拦截。
+- `server/test/d-deepseek.test.ts`：无密钥禁用、OpenAI 兼容请求格式、工具调用循环与 JSON 回退解析。
+
+
+## 9. 2026-12-26 修复与整合
+
+- 分支 `integration/m2-fix` 合并 `integration/abcd-local`（dfe7ca9）与 `feat/d-m2`（3ccc977），并补齐以下功能问题：
+  1. 合并后完整 M2 后端启用，删除重复的临时 event-router，统一使用 M2Service/m2-router。
+  2. 无模型密钥或模型失败时规则版障碍假设显示为 `rule_template`，B 复盘页可正常展示/纠正。
+  3. 新增 `POST /agent/adjustments/preview`，调整方案返回 `templates`，B 真实模式可编辑行动时间/时长并预览校验后提交 modify。
+  4. 重复 defer 幂等，不再延长 24h 等待；resolve 的 keep 必须带原因，adjust/pause 必须 null，同决定重试返回原回执，改判 400。
+  5. 事件只上报 displayed 也记录展示并标记 prompted；Today 页新增未提示事件的站内提示（显示后上报，避免重复主动提示）。
+  6. 接受/修改调整时写入 accepted 反馈展示与 followUps，C 的后续执行指标可统计；已用测试验证 followUpDueCount/followUpCompletedCount。
+  7. DeepSeek prompt 限制工具轮次，3 轮复测 12/12 成功、最大 4.05s、20,318 tokens。
+- 仍未完成/需决定：系统级推送（应用未打开时送达 7 天提示）需要 A 的推送/后台任务方案或 Push 服务；费用需在 DeepSeek 控制台账单核对；真实模型故障注入和大样本 P95 待补。

@@ -181,9 +181,11 @@ export class AccountabilityService {
   onPause(userId: string, goalId: string, paused: boolean, at = this.clock()): void {
     const counters = this.counterFor(userId, goalId, at);
     if (paused) {
+      if (counters.paused) return;
       counters.paused = true;
       counters.pausedAt = at.toISOString();
     } else {
+      if (!counters.paused) return;
       if (counters.pausedAt) {
         const pausedMs = Math.max(0, at.getTime() - Date.parse(counters.pausedAt));
         if (counters.lastActivityAt) {
@@ -196,6 +198,44 @@ export class AccountabilityService {
       counters.pausedAt = null;
     }
     this.store.saveCounters(counters);
+  }
+
+  /**
+   * Initialise or sync the seven-day baseline from C's real record history.
+   * No records yet -> baseline at caller-provided `at` (first scan).
+   */
+  syncActivity(
+    userId: string,
+    goalId: string,
+    lastActivityAt: string | null,
+    at = this.clock(),
+  ): AccountabilityCounters {
+    return this.store.withTransaction(() => {
+      let counters = this.store.getCounters(userId, goalId);
+      if (!counters) {
+        counters = {
+          userId,
+          goalId,
+          skipStreak: 0,
+          rejectStreak: 0,
+          lastActivityAt: lastActivityAt ?? at.toISOString(),
+          paused: false,
+          pausedAt: null,
+        };
+      } else if (
+        lastActivityAt !== null &&
+        (counters.lastActivityAt === null ||
+          Date.parse(lastActivityAt) > Date.parse(counters.lastActivityAt))
+      ) {
+        counters.lastActivityAt = lastActivityAt;
+      }
+      this.store.saveCounters(counters);
+      return structuredClone(counters);
+    });
+  }
+
+  getEvent(userId: string, eventId: string): AccountabilityEvent | null {
+    return this.store.getEvent(userId, eventId) ?? null;
   }
 
   /** Called by C after record/decision writes; idempotent by operationId. */
@@ -236,14 +276,16 @@ export class AccountabilityService {
   ): AccountabilityEvent {
     return this.store.withTransaction(() => {
       const event = this.requireEvent(userId, eventId);
-      if (event.status === 'resolved' && kind !== 'shown') {
+      if (event.status === 'resolved' && kind !== 'shown' && kind !== 'dismissed') {
         throw new DomainError('VALIDATION_ERROR', '事件已解决');
       }
       if (kind === 'shown') {
         if (event.promptedAt === null) event.promptedAt = at.toISOString();
       } else if (kind === 'deferred') {
-        event.status = 'deferred';
-        event.deferredUntil = addMinutes(at, DEFER_HOURS * 60).toISOString();
+        if (event.status !== 'deferred') {
+          event.status = 'deferred';
+          event.deferredUntil = addMinutes(at, DEFER_HOURS * 60).toISOString();
+        }
         event.promptedAt = event.promptedAt ?? at.toISOString();
       } else if (kind === 'dismissed') {
         // Closing is not a formal reject/keep decision.

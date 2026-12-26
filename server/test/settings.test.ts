@@ -335,7 +335,7 @@ test('C02 migration upgrades an existing C01 database without changing accounts 
     db.close();
     db = openDatabase(path);
     assert.deepEqual(db.prepare('SELECT * FROM schema_migrations WHERE name = ?').get(base), previous);
-    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()!.n, 8);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM schema_migrations').get()!.n, 9);
     assert.equal(db.prepare('SELECT password_hash FROM users WHERE id = ?').get('existing')!.password_hash, 'test-hash');
     assert.equal(db.prepare('SELECT token_hash FROM sessions WHERE user_id = ?').get('existing')!.token_hash, 'test-digest');
     assert.deepEqual(readSettingsContext(db, 'existing'), { goal: null, preferences: null, dataGeneration: 2 });
