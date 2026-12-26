@@ -335,6 +335,7 @@ export class PlanService {
       ...structuredClone(current),
       version: current.version + 1,
       status: paused ? 'paused' : 'active',
+      createdAt: now.toISOString(),
       updatedAt: now.toISOString(),
     };
     this.store.withTransaction(() => {

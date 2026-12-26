@@ -1,11 +1,12 @@
 import type { Instance, ReasonCode, RecordState, RecordStatus, TodayResult } from '@wellloop/contracts/types';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Landscape, ProgressRing } from '../../components/Illustration';
 import { Button, Card, ScreenState, colors, ui } from '../../components/ui';
 import { isPreview } from '../../lib/api';
+import { request } from '../../lib/use-session';
 import { useToday } from './TodayProvider';
 import { visibleDay } from './offline';
 import { localTime, postponeOptions } from './schedule';
@@ -36,7 +37,12 @@ export function TodayScreen() {
   const today = visibleDay(state);
   const [selection, setSelection] = useState<Selection>();
   const [focused, setFocused] = useState(false);
+  const [nextAction, setNextAction] = useState<{ date: string; timezone: string; instance: Instance } | null>(null);
   const shown = useRef(new Set<string>());
+  const currentDate = today?.date;
+  const currentTimezone = today?.timezone;
+  const planKey = today?.plan ? today.plan.id + ':' + today.plan.version : '';
+  const todayCount = today?.instances.length ?? 0;
   const prompt = foreground && focused && !selection && !state.running && !queue.some(entry => entry.issue)
     ? prompts.find(item => item.kind === 'change') ?? prompts[0] : undefined;
 
@@ -46,6 +52,35 @@ export function TodayScreen() {
     if (open) prompt.onOpen();
     else prompt.onLater();
   }
+
+  useEffect(() => {
+    let active = true;
+    void (async () => {
+      await Promise.resolve();
+      if (!active) return;
+      if (!currentDate || !currentTimezone || !planKey || todayCount > 0) {
+        setNextAction(null);
+        return;
+      }
+      const base = Date.parse(currentDate + 'T00:00:00.000Z');
+      for (let offset = 1; offset <= 7; offset += 1) {
+        const date = new Date(base + offset * 86400000).toISOString().slice(0, 10);
+        try {
+          const result = await request<TodayResult>(`/today?date=${date}`);
+          if (!active) return;
+          if (result.instances.length > 0) {
+            const first = [...result.instances].sort((a, b) => Date.parse(a.scheduledAt) - Date.parse(b.scheduledAt))[0];
+            setNextAction({ date, timezone: result.timezone, instance: first });
+            return;
+          }
+        } catch {
+          return;
+        }
+      }
+      if (active) setNextAction(null);
+    })();
+    return () => { active = false; };
+  }, [currentDate, currentTimezone, planKey, todayCount]);
 
   const refresh = useCallback(() => {
     setSelection(undefined);
@@ -163,7 +198,13 @@ export function TodayScreen() {
         <Button secondary label="稍后再看" onPress={() => dismiss(false)} />
       </Card>}
       {today.plan && instances.length === 0 &&
-        <Card><Text style={styles.body}>今天没有需要执行的行动。</Text></Card>}
+        <Card>
+          <Text style={styles.body}>今天剩余时段没有可执行的行动。</Text>
+          {nextAction
+            ? <Text style={styles.body}>下一项：{nextAction.date} {localTime(nextAction.instance.scheduledAt, nextAction.timezone)} · {nextAction.instance.action.title}</Text>
+            : <Text style={styles.body}>计划会按每周模板继续进行。</Text>}
+          <Text style={styles.body}>如果今天的可用时段已过，系统不会补生成今天的行动。</Text>
+        </Card>}
       {!!instances.length && <View style={styles.between}>
         <Text style={ui.section}>行动清单</Text><Text style={styles.body}>{today.timezone}</Text>
       </View>}

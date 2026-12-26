@@ -13,6 +13,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { Text, TextInput, View } from 'react-native';
 import { normalizeReview } from '../../../features/b/review';
+import { TimeField } from '../../../features/b/components/TimeField';
 import { ProgressRing } from '../../../components/Illustration';
 import { colors, ui } from '../../../components/ui';
 import type { AdjustmentPreviewView, PlanTemplate, ReasonCode, WeekStats } from '@wellloop/contracts/types';
@@ -477,8 +478,8 @@ function ReviewContent({ reload }: { reload: () => void }) {
             {selected && <Card title={'已选 · ' + selected.title}>
               {isDemoMode() ? <>
               <Text style={ui.copy}>可直接确认建议，或输入新的时间和时长后预览。退出不会提交决定。</Text>
-              <TextInput style={ui.field} editable={!busy} accessibilityLabel="开始时间" placeholder="开始时间，如 18:30"
-                value={time} onChangeText={v => { setTime(v); setPreview(null); setError(null); }} />
+              <TimeField label="开始时间" disabled={busy} value={time || '18:30'}
+                onChange={v => { setTime(v); setPreview(null); setError(null); }} />
               <TextInput style={ui.field} editable={!busy} accessibilityLabel="时长（分钟）" placeholder="时长（分钟）"
                 keyboardType="number-pad" value={minutes} onChangeText={v => { setMinutes(v); setPreview(null); setError(null); }} />
               {edited && <Button label="检查并预览" variant="secondary" disabled={busy} onPress={handlePreview} />}
@@ -488,9 +489,8 @@ function ReviewContent({ reload }: { reload: () => void }) {
               {editedTemplates.map((template, index) => (
                 <View key={template.actionId}>
                   <Text style={ui.copy}>{template.title}</Text>
-                  <TextInput style={ui.field} editable={!busy} accessibilityLabel={template.title + '开始时间'}
-                    placeholder="HH:mm" value={template.startTime}
-                    onChangeText={v => {
+                  <TimeField label={template.title + '开始时间'} disabled={busy} value={template.startTime}
+                    onChange={v => {
                       setEditedTemplates(previous => previous?.map((item, i) => i === index ? { ...item, startTime: v } : item) ?? null);
                       setTemplatePreview(null); setError(null);
                     }} />

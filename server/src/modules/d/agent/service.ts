@@ -15,7 +15,7 @@ import { validatePlanTemplates } from '../plans/validation.ts';
 import type { StatsProvider, WeekStats } from '../stats.ts';
 import { AgentToolbox, type DraftScope, type ToolDefinition } from './toolbox.ts';
 import { buildModelInput, type BarrierSummary, type ModelInput } from './input.ts';
-import { normalizeTemplates } from './normalize.ts';
+import { alignWeekdaysToSlots, normalizeTemplates } from './normalize.ts';
 import {
   generateInitialTemplates,
   ruleAdjustmentOptions,
@@ -275,7 +275,7 @@ export class AgentService {
     raw: unknown,
     context: CommitContext,
   ): Draft {
-    const templates = normalizeTemplates(raw, this.content);
+    const templates = alignWeekdaysToSlots(normalizeTemplates(raw, this.content), context.preferences);
     this.plans.validateTemplates(templates, context.preferences, scope.goalCode);
     return this.plans.createDraft(userId, { ...scope, source: 'agent', templates });
   }

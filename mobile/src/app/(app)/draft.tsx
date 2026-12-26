@@ -143,7 +143,7 @@ export default function DraftScreen() {
   if (confirmedPlan) {
     return <Screen title="计划已生效" demo={isDemoMode()}>
       <Card title="准备好开始了">
-        <Text style={ui.copy}>已按你选择的时间安排 {confirmedPlan.templates.length} 项行动，今天还没到时间的行动会显示在今日页。</Text>
+        <Text style={ui.copy}>已按你选择的时间安排 {confirmedPlan.templates.length} 项行动。今天的行动会显示在今日页；如果今天的时段已经过去，将从下一个匹配日期开始。</Text>
         <Button label="查看今日行动" onPress={() => router.dismissTo('/')} />
       </Card>
     </Screen>;

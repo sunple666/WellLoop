@@ -33,7 +33,7 @@ const SYSTEM_PROMPT = `你是 WellLoop 的受控健康习惯计划助手。只�
 - task=barriers: {"hypotheses":[{"id":"hyp_1","label":"...","evidence":["..."],"confidence":"low|medium|high"}],"questions":[{"id":"q_1","text":"..."}]}
 - task=weekly_review: {"narrative":"...","evidence":["..."]}
 - task=adjustments: {"options":[{"id":"opt_1","label":"...","rationale":"...","templates":[...]}]}
-模板必须包含 3–7 个不同 actionId，时间必须在用户可用时段内且不重叠。`;
+模板必须包含 3–7 个不同 actionId，时间必须在用户可用时段内且不重叠；weekdays 必须使用对应可用时段的完整 weekdays，不要自行缩减或拆分到更少的天数。`;
 
 function stripJson(text: string): string {
   const trimmed = text.trim();
