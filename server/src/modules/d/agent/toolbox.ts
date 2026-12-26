@@ -3,7 +3,7 @@ import { DomainError } from '../errors.ts';
 import type { ContentLibrary } from '../content.ts';
 import type { PlanService } from '../plans/service.ts';
 import type { StatsProvider } from '../stats.ts';
-import { normalizeTemplates } from './normalize.ts';
+import { alignWeekdaysToSlots, normalizeTemplates } from './normalize.ts';
 
 export type ToolName =
   | 'getPreferences'
@@ -199,7 +199,7 @@ export class AgentToolbox {
 
   private validateDraft(raw: unknown) {
     try {
-      const templates = normalizeTemplates(raw, this.content);
+      const templates = alignWeekdaysToSlots(normalizeTemplates(raw, this.content), this.preferences);
       this.plans.validateTemplates(templates, this.preferences, this.scope.goalCode);
       return { valid: true, errors: [] as string[] };
     } catch (error) {
@@ -212,7 +212,7 @@ export class AgentToolbox {
     if (this.savedDraftId) {
       throw new DomainError('VALIDATION_ERROR', '本次任务已保存草稿，不能覆盖');
     }
-    const templates = normalizeTemplates(raw, this.content);
+    const templates = alignWeekdaysToSlots(normalizeTemplates(raw, this.content), this.preferences);
     this.plans.validateTemplates(templates, this.preferences, this.scope.goalCode);
     const draft = this.plans.createDraft(this.userId, {
       source: 'agent',

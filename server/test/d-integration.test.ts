@@ -49,6 +49,7 @@ test('C/D joint flow: content, settings gate, plan, today, records, events, post
   const session = await call('/auth/register', { method: 'POST', body: credentials, expect: 201 });
   auth = 'Bearer ' + session.sessionToken;
 
+  assert.deepEqual(await call('/events'), { events: [] });
   const topics = await call('/content/topics');
   assert.ok(topics.items.some((item: { code: string }) => item.code === 'reduce_sedentary'));
   const items = await call('/content/items?topic=reduce_sedentary');
@@ -185,6 +186,36 @@ test('C/D joint flow: content, settings gate, plan, today, records, events, post
   assert.equal(feedback.shownCount, 0);
   assert.equal(feedback.deferRate, null);
   assert.equal(feedback.acceptRate, null);
+
+  const pending = (await call('/events')).events;
+  assert.equal(pending.length, 1);
+  assert.equal(pending[0].prompted, false);
+  assert.equal(pending[0].status, 'pending');
+  const path = '/events/' + pending[0].id;
+  await call(path + '/resolve', { body: { decision: 'keep', reasonCode: null }, expect: 400 });
+  assert.equal((await call(path + '/defer', { body: {} })).event.status, 'deferred');
+  const report = { displayed: true, response: 'deferred' };
+  await call(path + '/feedback', { body: report });
+  await call(path + '/feedback', { body: report });
+  assert.equal((await call('/stats/feedback')).shownCount, 1);
+  await call(path + '/resolve', { body: { decision: 'keep', reasonCode: 'other' }, expect: 400 });
+  const keep = { decision: 'keep', reasonCode: 'other', note: '近期临时出差' };
+  assert.equal((await call(path + '/resolve', { body: keep })).event.status, 'resolved');
+  assert.equal((await call('/events')).events[0].status, 'resolved');
+  await call(path + '/resolve', { body: { decision: 'pause', reasonCode: null }, expect: 400 });
+
+  for (const decision of ['adjust', 'pause']) {
+    for (let i = 0; i < 3; i++) d.events.onRecord({
+      userId: session.user.id, goalId: goal.goal.id, operationId: randomUUID(), status: 'skipped', at: new Date(time),
+    });
+    const next = d.events.listEvents(session.user.id).find(item => item.status === 'pending');
+    assert.ok(next);
+    const url = '/events/' + next.id;
+    await call(url + '/feedback', { body: { displayed: true, response: 'closed' } });
+    assert.equal(d.events.listEvents(session.user.id).find(item => item.id === next.id)?.status, 'pending');
+    await call(url + '/resolve', { body: { decision, reasonCode: null } });
+    assert.equal(d.plans.getCurrentPlan(session.user.id)?.status, decision === 'pause' ? 'paused' : 'active');
+  }
 
   const proof = await call('/auth/reauth', {
     method: 'POST',

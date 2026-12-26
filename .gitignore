@@ -19,3 +19,8 @@ server/data/*
 tmp-mobile-bundle/
 
 /ds api.txt
+*.tsbuildinfo
+.eslintcache
+.cache/
+Thumbs.db
+/docs/B-temp-checklist.md

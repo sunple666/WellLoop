@@ -276,14 +276,16 @@ export class AccountabilityService {
   ): AccountabilityEvent {
     return this.store.withTransaction(() => {
       const event = this.requireEvent(userId, eventId);
-      if (event.status === 'resolved' && kind !== 'shown') {
+      if (event.status === 'resolved' && kind !== 'shown' && kind !== 'dismissed') {
         throw new DomainError('VALIDATION_ERROR', '事件已解决');
       }
       if (kind === 'shown') {
         if (event.promptedAt === null) event.promptedAt = at.toISOString();
       } else if (kind === 'deferred') {
-        event.status = 'deferred';
-        event.deferredUntil = addMinutes(at, DEFER_HOURS * 60).toISOString();
+        if (event.status !== 'deferred') {
+          event.status = 'deferred';
+          event.deferredUntil = addMinutes(at, DEFER_HOURS * 60).toISOString();
+        }
         event.promptedAt = event.promptedAt ?? at.toISOString();
       } else if (kind === 'dismissed') {
         // Closing is not a formal reject/keep decision.

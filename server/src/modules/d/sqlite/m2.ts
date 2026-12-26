@@ -7,6 +7,7 @@ import type {
   AdjustmentChange, ReviewInsights, DecisionReason,
   AdjustmentOptionView,
   AdjustmentOptionsResponse,
+  AdjustmentPreviewView,
   AutonomyLevel,
   AutonomyPolicy,
   AutonomyView,
@@ -39,6 +40,7 @@ import type { PlanChangeService } from '../changes.ts';
 import type { ContentLibrary } from '../content.ts';
 import type { AccountabilityService } from '../events.ts';
 import { assessPlanChange } from '../plans/risk.ts';
+import { createPlanDependencies } from './plan-dependencies.ts';
 import type { PlanService } from '../plans/service.ts';
 import type { PlanStore } from '../plans/store.ts';
 
@@ -691,6 +693,51 @@ export class M2Service {
     };
   }
 
+  previewTemplates(userId: string, input: unknown): AdjustmentPreviewView {
+    const body = assertExactKeys(input, ['templates']);
+    const context = ensureGoalContext(this.db, userId);
+    const plan = this.plans.getCurrentPlan(userId);
+    if (!plan) throw new ApiError(409, 'PLAN_CHANGE_REQUIRED', '请先确认初始计划');
+    try {
+      const templates = normalizeTemplates(body.templates, this.content);
+      this.plans.validateTemplates(templates, context.preferences, context.goal.goalCode);
+      const assessment = assessPlanChange(
+        plan.templates,
+        templates,
+        context.autonomy,
+        context.preferences,
+        this.content,
+      );
+      return {
+        valid: true,
+        changes: diffTemplates(plan.templates, templates),
+        risks: [riskText(assessment.risk), ...assessment.reasons],
+        requiresExplicitConfirm: !assessment.autoAllowed,
+        templates,
+      };
+    } catch (error) {
+      if (error instanceof ApiError) {
+        return {
+          valid: false,
+          changes: [],
+          risks: [],
+          requiresExplicitConfirm: true,
+          templates: Array.isArray(body.templates) ? (body.templates as PlanTemplate[]) : [],
+          invalidReason: error.message,
+        };
+      }
+      const message = error instanceof Error ? error.message : '方案校验未通过';
+      return {
+        valid: false,
+        changes: [],
+        risks: [],
+        requiresExplicitConfirm: true,
+        templates: Array.isArray(body.templates) ? (body.templates as PlanTemplate[]) : [],
+        invalidReason: message,
+      };
+    }
+  }
+
   async getAdjustments(userId: string, input: unknown): Promise<AdjustmentOptionsResponse> {
     if (input !== undefined && !isRecord(input)) {
       throw new ApiError(400, 'VALIDATION_ERROR', '请求体必须是对象');
@@ -811,6 +858,7 @@ export class M2Service {
           'manual',
         );
         resultPlan = applied.plan;
+        this.recordPlanAcceptance(userId, context, optionRow, applied.plan, nowMs, now.toISOString());
         this.planStore.saveAudit({
           id: `aud_${randomUUID()}`,
           userId,
@@ -1053,7 +1101,13 @@ export class M2Service {
 
   deferEvent(userId: string, eventId: string): { event: EventView } {
     const now = new Date(this.now());
-    const event = this.events.feedback(userId, eventId, 'deferred', now);
+    const current = this.events.getEvent(userId, eventId);
+    if (!current) throw new ApiError(404, 'NOT_FOUND', '事件不存在');
+    if (current.status === 'resolved') {
+      throw new ApiError(400, 'VALIDATION_ERROR', '事件已处理');
+    }
+    const event =
+      current.status === 'deferred' ? current : this.events.feedback(userId, eventId, 'deferred', now);
     return { event: this.eventView(event) };
   }
 
@@ -1062,17 +1116,31 @@ export class M2Service {
     if (!['adjust', 'pause', 'keep'].includes(String(body.decision))) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'decision 不合法', { field: 'decision' });
     }
-    if (body.reasonCode !== null && !validDecisionReason(body.decision, body.reasonCode)) {
-      throw new ApiError(400, 'VALIDATION_ERROR', 'reasonCode 不合法', { field: 'reasonCode' });
+    const decision = body.decision as EventResolveInput['decision'];
+    const reasonCode = body.reasonCode;
+    if (decision === 'keep') {
+      if (!validDecisionReason(decision,reasonCode)) {
+        throw new ApiError(400, 'VALIDATION_ERROR', '保持计划必须提供原因', { field: 'reasonCode' });
+      }
+    } else if (reasonCode !== null) {
+      throw new ApiError(400, 'VALIDATION_ERROR', '该决定不需要原因', { field: 'reasonCode' });
     }
     const now = new Date(this.now());
     return this.planStore.withTransaction(() => {
+      const current = this.events.getEvent(userId, eventId);
+      if (!current) throw new ApiError(404, 'NOT_FOUND', '事件不存在');
+      if (current.status === 'resolved') {
+        if (current.resolution === decision && current.reason === (reasonCode as EventResolveInput['reasonCode'])) {
+          return { event: this.eventView(current) };
+        }
+        throw new ApiError(400, 'VALIDATION_ERROR', '事件已处理，不能更改决定');
+      }
       const detail = otherDetail(body);
       const event = this.events.resolve(
         userId,
         eventId,
-        body.decision as EventResolveInput['decision'],
-        body.reasonCode as EventResolveInput['reasonCode'],
+        decision,
+        reasonCode as EventResolveInput['reasonCode'],
         now,
       );
       if (body.decision === 'keep' && body.reasonCode) {
@@ -1080,15 +1148,61 @@ export class M2Service {
         saveReason(this.db,userId,context.dataGeneration,event.goalId,'followup',
           body.reasonCode as NonNullable<EventResolveInput['reasonCode']>,now.getTime(),detail.note,detail.topic);
       }
-      if (body.decision === 'pause') {
-        const current = this.plans.getCurrentPlan(userId);
-        if (current && current.status === 'active') {
-          this.plans.setPaused(userId, current.id, true, 'event_pause');
-          this.events.onPause(userId, current.goalId, true, now);
+      if (decision === 'pause') {
+        const plan = this.plans.getCurrentPlan(userId);
+        if (plan && plan.status === 'active') {
+          this.plans.setPaused(userId, plan.id, true, 'event_pause');
+          this.events.onPause(userId, plan.goalId, true, now);
         }
       }
       return { event: this.eventView(event) };
     });
+  }
+
+  /** B records an explicit acceptance response and attributes it to the new plan's future instances. */
+  private recordPlanAcceptance(
+    userId: string,
+    context: CommitContext,
+    optionRow: Row,
+    appliedPlan: Plan,
+    nowMs: number,
+    nowIso: string,
+  ): void {
+    const created = String(optionRow.created_at);
+    const shownAt = Number.isFinite(Date.parse(created)) && created <= nowIso ? created : nowIso;
+    const presentationId = `pres_${randomUUID()}`;
+    const acceptanceId = `resp_${randomUUID()}`;
+    this.db
+      .prepare(
+        `INSERT INTO d_feedback_presentation (id, user_id, data_generation, shown_at)
+         VALUES (?, ?, ?, ?)`,
+      )
+      .run(presentationId, userId, context.dataGeneration, shownAt);
+    this.db
+      .prepare(
+        `INSERT INTO d_feedback_response
+          (id, presentation_id, user_id, kind, occurred_at, related_acceptance_id)
+         VALUES (?, ?, ?, 'accepted', ?, NULL)`,
+      )
+      .run(acceptanceId, presentationId, userId, nowIso);
+    const end = new Date(nowMs + 7 * 24 * 60 * 60 * 1000).toISOString();
+    const snapshots = createPlanDependencies(this.db).listInstances(this.db, userId, {
+      startAt: nowIso,
+      endAt: end,
+      dataGeneration: context.dataGeneration,
+      serverTime: nowIso,
+    });
+    const insert = this.db.prepare(
+      `INSERT OR IGNORE INTO d_feedback_followup
+        (presentation_id, user_id, acceptance_id, instance_id)
+       VALUES (?, ?, ?, ?)`,
+    );
+    for (const snapshot of snapshots) {
+      if (snapshot.retired) continue;
+      if (snapshot.instance.planVersion !== appliedPlan.version) continue;
+      insert.run(presentationId, userId, acceptanceId, snapshot.instance.id);
+    }
+    this.bumpFeedbackRevision(userId, context.dataGeneration, nowIso);
   }
 
   private bumpFeedbackRevision(userId: string, generation: number, nowIso: string): void {
@@ -1104,12 +1218,19 @@ export class M2Service {
   }
 
   reportEventFeedback(userId: string, eventId: string, input: unknown): { feedbackId: string | null } {
-    const body = assertExactKeys(input, ['displayed', 'response']);
+    const body = assertExactKeys(input, ['displayed'], ['response']);
     if (typeof body.displayed !== 'boolean') {
       throw new ApiError(400, 'VALIDATION_ERROR', 'displayed 必须是布尔值', { field: 'displayed' });
     }
     const responseKinds = ['deferred', 'closed', 'accepted', 'dismissed'] as const;
-    if (!responseKinds.includes(body.response as (typeof responseKinds)[number])) {
+    const response =
+      body.response === undefined
+        ? undefined
+        : (body.response as (typeof responseKinds)[number]);
+    if (
+      body.response !== undefined &&
+      !responseKinds.includes(response as (typeof responseKinds)[number])
+    ) {
       throw new ApiError(400, 'VALIDATION_ERROR', 'response 不合法', { field: 'response' });
     }
     const nowMs = this.now();
@@ -1118,18 +1239,23 @@ export class M2Service {
     return this.planStore.withTransaction(() => {
       const event = this.events.getEvent(userId, eventId);
       if (!event) throw new ApiError(404, 'NOT_FOUND', '事件不存在');
+      if (response === 'accepted' && event.status !== 'resolved') {
+        throw new ApiError(400, 'VALIDATION_ERROR', '待办尚未处理，不能上报 accepted');
+      }
+      if (response === 'deferred' && event.status !== 'deferred') {
+        throw new ApiError(400, 'VALIDATION_ERROR', '待办尚未稍后处理，不能上报 deferred');
+      }
+      if (!body.displayed) return { feedbackId: null };
       const settings = readSettingsContext(this.db, userId);
       const generation = settings.dataGeneration;
-      if (body.displayed) {
-        this.events.feedback(userId, eventId, 'shown', now);
-      }
+      this.events.feedback(userId, eventId, 'shown', now);
       let presentationId: string | null = null;
       const mapping = this.db
         .prepare('SELECT presentation_id FROM d_event_presentation WHERE event_id = ? AND user_id = ?')
         .get(eventId, userId) as Row | undefined;
       if (mapping) {
         presentationId = String(mapping.presentation_id);
-      } else if (body.displayed) {
+      } else {
         presentationId = `pres_${randomUUID()}`;
         this.db
           .prepare(
@@ -1145,26 +1271,22 @@ export class M2Service {
           .run(eventId, userId, generation, presentationId);
         this.bumpFeedbackRevision(userId, generation, nowIso);
       }
-      let feedbackId: string | null = null;
-      if (presentationId) {
-        const mappedKind: string =
-          body.response === 'closed' || body.response === 'dismissed'
-            ? 'dismissed'
-            : String(body.response);
-        feedbackId = `resp_${randomUUID()}`;
-        this.db
-          .prepare(
-            `INSERT INTO d_feedback_response
-              (id, presentation_id, user_id, kind, occurred_at, related_acceptance_id)
-             VALUES (?, ?, ?, ?, ?, NULL)`,
-          )
-          .run(feedbackId, presentationId, userId, mappedKind, nowIso);
-        this.bumpFeedbackRevision(userId, generation, nowIso);
-        if (body.response === 'deferred') {
-          this.events.feedback(userId, eventId, 'deferred', now);
-        } else if (body.response === 'closed' || body.response === 'dismissed') {
-          this.events.feedback(userId, eventId, 'dismissed', now);
-        }
+      if (response === undefined) return { feedbackId: null };
+      const mappedKind: string =
+        response === 'closed' || response === 'dismissed' ? 'dismissed' : response;
+      const feedbackId = `resp_${randomUUID()}`;
+      this.db
+        .prepare(
+          `INSERT INTO d_feedback_response
+            (id, presentation_id, user_id, kind, occurred_at, related_acceptance_id)
+           VALUES (?, ?, ?, ?, ?, NULL)`,
+        )
+        .run(feedbackId, presentationId, userId, mappedKind, nowIso);
+      this.bumpFeedbackRevision(userId, generation, nowIso);
+      if (response === 'deferred') {
+        if (event.status !== 'deferred') this.events.feedback(userId, eventId, 'deferred', now);
+      } else if (response === 'closed' || response === 'dismissed') {
+        this.events.feedback(userId, eventId, 'dismissed', now);
       }
       return { feedbackId };
     });

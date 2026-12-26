@@ -56,6 +56,11 @@ export function createDM2Router(deps: DM2RouteDependencies): Router {
     res.json({ ok: true, data: m2.confirmBarriers(userId, bodyOf(req)) });
   });
 
+  router.post('/agent/adjustments/preview', async (req, res) => {
+    const userId = await userOf(req, res, deps);
+    res.json({ ok: true, data: m2.previewTemplates(userId, bodyOf(req)) });
+  });
+
   router.post('/agent/adjustments', async (req, res) => {
     const userId = await userOf(req, res, deps);
     res.json({ ok: true, data: await m2.getAdjustments(userId, bodyOf(req)) });

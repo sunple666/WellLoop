@@ -83,7 +83,7 @@ export default function AutonomyScreen() {
         baseRevision: draft.revision,
       });
       setDraft(saved);
-      setNotice(`自主权设置已保存（revision ${saved.revision}）`);
+      setNotice(`自主权设置已保存`);
     } catch (e) {
       setError(e instanceof Error ? e.message : '自主权保存失败');
     } finally {
@@ -98,12 +98,12 @@ export default function AutonomyScreen() {
       demo={isDemoMode()}
       loading={loading}
       error={error}
-      onRetry={() => void load()}
+      onRetry={saving ? undefined : () => void load()}
     >
       {draft ? (
         <>
           <Card title="维护级别">
-            <ChoiceGroup
+            <ChoiceGroup disabled={saving}
               label="选择级别"
               options={[
                 { value: 'conservative', label: '保守（默认，不自动维护）' },
@@ -115,21 +115,21 @@ export default function AutonomyScreen() {
             />
           </Card>
 
-          <Card title="单项权限（只能收窄）">
-            <ToggleRow
+          <Card title="选择允许自动执行的操作">
+            <ToggleRow disabled={saving}
               label="允许在可用时段内平移时间"
-              description="仅平衡/积极级别可用；关闭后不可越级开启"
+              description="仅在平衡或积极级别可用"
               value={draft.allowTimeShift}
               canEnable={canEnableAutonomySwitch(draft.level, 'allowTimeShift')}
               onChange={(next) => toggleSwitch('allowTimeShift', next)}
             />
-            <ToggleRow
+            <ToggleRow disabled={saving}
               label="允许修正提醒冲突"
               value={draft.allowReminderFix}
               canEnable={canEnableAutonomySwitch(draft.level, 'allowReminderFix')}
               onChange={(next) => toggleSwitch('allowReminderFix', next)}
             />
-            <ToggleRow
+            <ToggleRow disabled={saving}
               label="允许审核等价组内同目标、同时长替换"
               value={draft.allowEquivalentSwap}
               canEnable={canEnableAutonomySwitch(draft.level, 'allowEquivalentSwap')}

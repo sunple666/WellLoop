@@ -1,6 +1,7 @@
+import { TimeField } from './components/TimeField';
 import { OtherReason, useOtherReason } from '../../components/OtherReason';
 import { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import {
   keepReasons,
@@ -179,17 +180,17 @@ export function AdjustmentPicker({
       )}
       {mode === 'edit' && (
         <Card title="调整行动时间">
-          <Text style={ui.copy}>按 24 小时制填写，例如 18:30。校验后还需确认才会生效。</Text>
+          <Text style={ui.copy}>点击时间选择新的开始时刻。时长按行动库固定，校验后还需确认才会生效。</Text>
           {edits.map((t, i) => (
             <View key={t.actionId} style={ui.row}>
-              <Text style={[ui.copy, { flex: 1 }]}>{t.title}</Text>
-              <TextInput
-                accessibilityLabel={t.title + '开始时间'}
-                maxLength={5}
+              <Text style={[ui.copy, { flex: 1 }]}>
+                {t.title} · {t.durationMinutes} 分钟
+              </Text>
+              <TimeField
+                label={t.title + '开始时间'}
                 value={t.startTime}
-                editable={!checking}
-                style={[ui.field, { width: 98 }]}
-                onChangeText={(startTime) => {
+                disabled={checking}
+                onChange={(startTime) => {
                   setIssue('');
                   setEdits(edits.map((v, index) => (index === i ? { ...v, startTime } : v)));
                 }}

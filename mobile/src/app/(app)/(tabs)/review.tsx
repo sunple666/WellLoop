@@ -1,6 +1,7 @@
+import { keepReasons } from '@wellloop/contracts/types';
 import { Outcome, FeedbackList } from '../../../features/b/ReviewInsights';
 import { OtherReason, useOtherReason } from '../../../components/OtherReason';
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useFocusEffect } from 'expo-router';
 import { Text, View, useWindowDimensions } from 'react-native';
 import type {
@@ -8,6 +9,7 @@ import type {
   ReasonDetail,
   DecisionReason,
   ReasonCode,
+  EventResolveInput,
   WeekStats,
 } from '@wellloop/contracts/types';
 import { colors, ui } from '../../../components/ui';
@@ -26,6 +28,7 @@ import {
   fetchWeekStats,
   getOrCreateRequestId,
   isDemoMode,
+  reportEventFeedback,
   resolveEvent,
   submitDecision,
 } from '../../../features/b/api';
@@ -262,7 +265,7 @@ function ReviewFlow({ reload }: { reload: () => void }) {
         return;
       }
       const updated = await confirmBarriers({
-        analysisId: hypothesis.id,
+        analysisId: review?.analysisId ?? hypothesis.id,
         reasonCode: correcting
           ? (barriers.find((item) => item.label === reason)?.code ?? null)
           : hypothesis.source === 'rule_template'
@@ -669,7 +672,10 @@ function FollowUp({
   const [open, setOpen] = useState(false);
   const [choice, setChoice] = useState<'pause' | 'keep'>();
   const other = useOtherReason();
-  const [why, setWhy] = useState<DecisionReason | null>(null);
+  useEffect(() => {
+    if (!event.prompted) void reportEventFeedback(event.id, { displayed: true }).catch(() => {});
+  }, [event.id, event.prompted]);
+  const [why, setWhy] = useState<EventResolveInput['reasonCode']>(null);
   const [pending, setPending] = useState(false);
   const [message, setMessage] = useState('');
   const locked = disabled || pending;
@@ -685,6 +691,10 @@ function FollowUp({
               reasonCode: action === 'keep' ? why : null,
               ...(action === 'keep' && why === 'other' ? other.detail : {}),
             });
+      void reportEventFeedback(event.id, {
+        displayed: true,
+        response: action === 'defer' ? 'deferred' : 'accepted',
+      }).catch(() => {});
       setChoice(undefined);
       setOpen(false);
       onUpdate(result, action);
@@ -711,7 +721,14 @@ function FollowUp({
         <>
           {choice === 'keep' ? (
             <>
-              <DecisionReasons mode="keep" value={why} onChange={setWhy} disabled={locked} />
+              <DecisionReasons
+                mode="keep"
+                value={why}
+                onChange={(value) => {
+                  if (Object.hasOwn(keepReasons, value)) setWhy(value as keyof typeof keepReasons);
+                }}
+                disabled={locked}
+              />
               {why === 'other' && <OtherReason state={other} disabled={locked} />}
             </>
           ) : (

@@ -55,6 +55,8 @@ export function Screen({
     <ScrollView
       style={styles.screen}
       contentContainerStyle={[styles.content,wide && {maxWidth: 1020}]}
+      keyboardDismissMode="on-drag"
+      automaticallyAdjustKeyboardInsets
       keyboardShouldPersistTaps="handled"
       accessible={false}
     >
@@ -71,19 +73,19 @@ export function Screen({
       {loading ? (
         <View style={styles.center} accessibilityLiveRegion="polite">
           <ActivityIndicator color={colors.primary} />
-          <Text style={styles.body}>加载中…</Text>
+          <Text style={styles.body}>正在加载，请稍候…</Text>
         </View>
       ) : null}
       {error ? (
         <StateLine
           tone="error"
           icon={statusIcon.error}
-          text={`加载失败：${error}`}
-          accessibilityLabel={`加载失败，${error}`}
+          text={`${error}`}
+          accessibilityLabel={`操作提示，${error}`}
         />
       ) : null}
-      {error && onRetry ? (
-        <Button label="重试" onPress={onRetry} variant="secondary" />
+      {error && !loading && onRetry ? (
+        <Button label="重新加载" onPress={onRetry} variant="secondary" />
       ) : null}
       {!loading && children}
     </ScrollView>
@@ -270,23 +272,26 @@ export function ToggleRow({
   value,
   onChange,
   canEnable = true,
+  disabled = false,
 }: {
   label: string;
   description?: string;
   value: boolean;
   onChange: (next: boolean) => void;
   canEnable?: boolean;
+  disabled?: boolean;
 }) {
   return (
     <Pressable
       accessibilityRole="checkbox"
       accessibilityLabel={label}
-      accessibilityState={{ checked: value }}
+      disabled={disabled || (!value && !canEnable)}
+      accessibilityState={{ checked: value, disabled: disabled || (!value && !canEnable) }}
       accessibilityHint={canEnable ? undefined : '该项已按更保守策略锁定，不能在当前页面重新开启'}
       onPress={() => {
         if (value || canEnable) onChange(!value);
       }}
-      style={styles.toggleRow}
+      style={[styles.toggleRow, (disabled || (!value && !canEnable)) && styles.disabled]}
     >
       <Text style={styles.toggleText}>{value ? '☑' : '☐'} {label}</Text>
       {description ? <Text style={styles.helpText}>{description}</Text> : null}
@@ -352,9 +357,9 @@ const styles = StyleSheet.create({
   buttonLabel: { fontSize: 16, fontWeight: '700', textAlign: 'center' },
   fieldLabel: { fontSize: 15, fontWeight: '600', color: '#1F2A24' },
   choice: { minHeight: 48, justifyContent: 'center', paddingHorizontal: 12, borderWidth: 1, borderColor: '#C9D4CB', borderRadius: 10 },
-  choiceSelected: { borderColor: colors.primary, backgroundColor: '#EDF4EF' },
+  choiceSelected: { borderWidth: 2, borderColor: colors.primary, backgroundColor: '#EDF4EF' },
   choiceText: { fontSize: 16, color: '#1F2A24' },
-  toggleRow: { minHeight: 48, justifyContent: 'center', gap: 2 },
+  toggleRow: { minHeight: 52, paddingVertical: 6, justifyContent: 'center', gap: 2 },
   toggleText: { fontSize: 16, color: '#1F2A24' },
   helpText: { fontSize: 14, color: '#3A463F' },
   sectionTitle: { fontSize: 18, fontWeight: '700', color: colors.primary },

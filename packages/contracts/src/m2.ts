@@ -1,6 +1,6 @@
 import type { ReasonDetail } from './reasons.ts';
 import type { EventStatus } from './events.ts';
-import type { AutonomyLevel, OutputSource, RiskLevel } from './plans.ts';
+import type { AutonomyLevel, OutputSource, PlanTemplate, RiskLevel } from './plans.ts';
 import type { ReasonCode, WeekStats } from './records.ts';
 
 /** GET /autonomy and PUT /autonomy (fields match B's page viewmodel). */
@@ -66,7 +66,6 @@ export interface AdjustmentChange {
 /** POST /agent/adjustments option view. */
 export interface AdjustmentOptionView {
   source?: 'agent' | 'rule_template';
-  templates?: import("./plans.ts").PlanTemplate[];
   id: string;
   title: string;
   summary: string;
@@ -75,6 +74,20 @@ export interface AdjustmentOptionView {
   risks: string[];
   requiresExplicitConfirm: boolean;
   valid: boolean;
+  invalidReason?: string;
+  templates?: PlanTemplate[];
+}
+
+export interface AdjustmentPreviewRequest {
+  templates: PlanTemplate[];
+}
+
+export interface AdjustmentPreviewView {
+  valid: boolean;
+  changes: AdjustmentChange[];
+  risks: string[];
+  requiresExplicitConfirm: boolean;
+  templates: PlanTemplate[];
   invalidReason?: string;
 }
 
@@ -148,7 +161,7 @@ export interface EventView {
 
 export interface EventFeedbackInput {
   displayed: boolean;
-  response: 'deferred' | 'closed' | 'accepted' | 'dismissed';
+  response?: 'deferred' | 'closed' | 'accepted' | 'dismissed';
 }
 
 export interface EventResolveInput extends ReasonDetail {

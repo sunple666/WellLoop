@@ -1,4 +1,4 @@
-import type { TodayResult } from '@wellloop/contracts/types';
+import type { EventView, TodayResult } from '@wellloop/contracts/types';
 import NetInfo from '@react-native-community/netinfo';
 import { randomUUID } from 'expo-crypto';
 import { router } from 'expo-router';
@@ -116,6 +116,36 @@ function AccountProvider({ cacheKey, store, children }: PropsWithChildren<{ cach
       clearInterval(timer);
     };
   }, [store]);
+
+  useEffect(() => {
+    if (!foreground) return;
+    let active = true;
+    void request<{ events: EventView[] }>('/events').then(data => {
+      if (!active) return;
+      const unseen = (data.events ?? []).filter(event => event.status === 'pending' && !event.prompted);
+      if (!unseen.length) return;
+      setPrompts(previous => {
+        const existing = new Set(previous.map(item => item.id));
+        return [
+          ...previous,
+          ...unseen.filter(event => !existing.has(event.id)).map(event => ({
+            id: event.id,
+            kind: 'accountability' as const,
+            title: event.title,
+            message: event.detail,
+            onShown: () => {
+              void request(`/events/${encodeURIComponent(event.id)}/feedback`, {
+                method: 'POST', body: { displayed: true },
+              }).catch(() => {});
+            },
+            onOpen: () => router.navigate('/review'),
+            onLater: () => {},
+          })),
+        ];
+      });
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [foreground, state.syncedAt, cacheKey]);
 
   useEffect(() => {
     if (!supported || running) return;

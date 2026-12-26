@@ -24,7 +24,7 @@ import {
   StateLine,
   statusIcon,
 } from '../../features/b/components/ui';
-import { minutesLabel } from '../../features/b/rules';
+import { draftBlock, minutesLabel } from '../../features/b/rules';
 import { outputSourceLabels } from '../../features/b/viewmodels';
 
 import { randomUUID } from 'expo-crypto';
@@ -72,8 +72,10 @@ export default function DraftScreen() {
     }
   }
 
+  const blocked = draft && draftBlock(draft.status, draft.source, draft.templates.map(t => t.actionId));
+
   async function handleConfirm() {
-    if (!draft || confirming || confirmedPlan || generating || querying) return;
+    if (!draft || blocked || confirming || confirmedPlan || generating || querying) return;
     const id = requestId ?? randomUUID();
     setRequestId(id);
     setConfirming(true);
@@ -90,6 +92,8 @@ export default function DraftScreen() {
 
     } catch (e) {
       if (e instanceof ApiError && ['DRAFT_STALE', 'DRAFT_EXPIRED'].includes(e.code)) {
+        setDraft(null);
+        setRequestId(null);
         setError('计划已过期或设置有变化，请重新生成。');
       } else if (e instanceof ApiError && e.code === 'IDEMPOTENCY_CONFLICT') {
         setError('这份计划的确认信息不一致，请重新生成。');
@@ -139,7 +143,7 @@ export default function DraftScreen() {
   if (confirmedPlan) {
     return <Screen title="计划已生效" demo={isDemoMode()}>
       <Card title="准备好开始了">
-        <Text style={ui.copy}>已按你选择的时间安排 {confirmedPlan.templates.length} 项行动，今天还没到时间的行动会显示在今日页。</Text>
+        <Text style={ui.copy}>已按你选择的时间安排 {confirmedPlan.templates.length} 项行动。今天的行动会显示在今日页；如果今天的时段已经过去，将从下一个匹配日期开始。</Text>
         <Button label="查看今日行动" onPress={() => router.dismissTo('/')} />
       </Card>
     </Screen>;
@@ -174,9 +178,10 @@ export default function DraftScreen() {
       </>}
       {notice && !error && <StateLine tone="info" icon={statusIcon.info} text={notice} />}
       {error && <StateLine tone="error" icon="!" text={error} />}
-      {draft && <Button label="确认并生效" loading={confirming} disabled={busy} onPress={handleConfirm} />}
+      {blocked && <StateLine tone="warning" icon="!" text={blocked} />}
+      {draft && !blocked && <Button label="确认并生效" loading={confirming} disabled={busy} onPress={handleConfirm} />}
       {requestId && <Button label="查询确认结果" variant="secondary" loading={querying} disabled={busy} onPress={handleQueryResult} />}
-      {error && (!requestId || !notice) && <Button label="重新生成草案" variant="secondary" disabled={busy} onPress={handleGenerate} />}
+      {(error || blocked) && (!requestId || !notice) && <Button label="重新生成草案" variant="secondary" disabled={busy} onPress={handleGenerate} />}
       <Button label="返回修改设置" variant="secondary" disabled={busy}
         onPress={() => router.dismissTo('/settings')} />
     </Screen>

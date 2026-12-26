@@ -228,6 +228,7 @@ test('D M2 flow: autonomy, review, barrier correction, adjustments, decisions, u
   assert.equal(decided.requestId, requestId);
   const replay = await call('/plans/decisions', { method: 'POST', body: decisionBody });
   assert.equal(replay.plan.version, 2);
+  assert.ok(Number(db.prepare('SELECT count(*) AS n FROM d_feedback_followup WHERE user_id = ?').get(session.user.id)!.n) > 0);
 
   const current = await call('/changes/current');
   assert.ok(current.change);
@@ -267,13 +268,18 @@ test('D M2 flow: autonomy, review, barrier correction, adjustments, decisions, u
   assert.ok(event.kind.includes('no_record_7d'));
   assert.equal(event.prompted, false);
 
+  const shownOnly = await call(`/events/${event.id}/feedback`, {
+    method: 'POST',
+    body: { displayed: true },
+  });
+  assert.equal(shownOnly.feedbackId, null);
+  const listedAfter = await call('/events');
+  assert.equal(listedAfter.events[0].prompted, true);
   const feedback = await call(`/events/${event.id}/feedback`, {
     method: 'POST',
     body: { displayed: true, response: 'closed' },
   });
   assert.ok(feedback.feedbackId);
-  const listedAfter = await call('/events');
-  assert.equal(listedAfter.events[0].prompted, true);
   const feedbackStats = await call('/stats/feedback');
   assert.equal(feedbackStats.shownCount, 1);
   assert.equal(feedbackStats.dismissedCount, 1);
@@ -281,6 +287,12 @@ test('D M2 flow: autonomy, review, barrier correction, adjustments, decisions, u
 
   const deferred = await call(`/events/${event.id}/defer`, { method: 'POST', body: {} });
   assert.equal(deferred.event.status, 'deferred');
+  const deadline = db.prepare('SELECT deferred_until FROM d_accountability_event WHERE user_id = ?').get(session.user.id)!.deferred_until;
+  time += 60_000;
+  const deferredAgain = await call(`/events/${event.id}/defer`, { method: 'POST', body: {} });
+  assert.equal(deferredAgain.event.status, 'deferred');
+  assert.equal(db.prepare('SELECT deferred_until FROM d_accountability_event WHERE user_id = ?').get(session.user.id)!.deferred_until, deadline);
+  time -= 60_000;
   const resolved = await call(`/events/${event.id}/resolve`, {
     method: 'POST',
     body: { decision: 'keep', reasonCode: 'forgot' },

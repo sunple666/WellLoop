@@ -139,3 +139,25 @@ node server/test/cleanup-compiled-smoke.mjs
 
 - `server/test/d-m2.test.ts`：自主权校验/冲突、周复盘、障碍纠正后旧方案失效、调整方案、接受/重放幂等、当前变更、撤销、暂停/恢复、合并事件、反馈投影、自动维护与未授权拦截。
 - `server/test/d-deepseek.test.ts`：无密钥禁用、OpenAI 兼容请求格式、工具调用循环与 JSON 回退解析。
+
+
+## 9. 2026-12-26 修复与整合
+
+- 分支 `integration/m2-fix` 合并 `integration/abcd-local`（dfe7ca9）与 `feat/d-m2`（3ccc977），并补齐以下功能问题：
+  1. 合并后完整 M2 后端启用，删除重复的临时 event-router，统一使用 M2Service/m2-router。
+  2. 无模型密钥或模型失败时规则版障碍假设显示为 `rule_template`，B 复盘页可正常展示/纠正。
+  3. 新增 `POST /agent/adjustments/preview`，调整方案返回 `templates`，B 真实模式可编辑行动时间/时长并预览校验后提交 modify。
+  4. 重复 defer 幂等，不再延长 24h 等待；resolve 的 keep 必须带原因，adjust/pause 必须 null，同决定重试返回原回执，改判 400。
+  5. 事件只上报 displayed 也记录展示并标记 prompted；Today 页新增未提示事件的站内提示（显示后上报，避免重复主动提示）。
+  6. 接受/修改调整时写入 accepted 反馈展示与 followUps，C 的后续执行指标可统计；已用测试验证 followUpDueCount/followUpCompletedCount。
+  7. DeepSeek prompt 限制工具轮次，3 轮复测 12/12 成功、最大 4.05s、20,318 tokens。
+- 仍未完成/需决定：系统级推送（应用未打开时送达 7 天提示）需要 A 的推送/后台任务方案或 Push 服务；费用需在 DeepSeek 控制台账单核对；真实模型故障注入和大样本 P95 待补。
+
+## 10. 2026-12-26 界面实测修复
+
+- 目标选项来自 D 审核内容主题（当前种子库 3 个：减少久坐、规律休息、睡前准备），属于内容门禁特性，不支持自由文本目标。
+- 设置页与调整修改页的时间输入改为可选小时/分钟的选择器（时间无需手输 HH:mm）；设置页默认时段按当前时间选择最近的未来时段。
+- 模型生成的初始计划 weekdays 会对齐到匹配可用时段的完整星期，避免周末无行动。
+- 今日为空时显示原因及下一项即将到来的行动，不再只显示空白卡片。
+- 个人页在真实模式显示暂停/恢复计划、自主权、变更与撤销入口；暂停/恢复版本使用新的生效时间戳。
+- Node 24 下 typecheck、服务端 99 项测试、移动端 26 项测试、lint、构建及 4 项编译 smoke 通过。

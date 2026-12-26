@@ -29,6 +29,7 @@ import {
   statusIcon,
   ToggleRow,
 } from '../../features/b/components/ui';
+import { TimeField } from '../../features/b/components/TimeField';
 import {
   toPreferencesUpdate,
   validatePreferencesDraft,
@@ -43,12 +44,36 @@ function TimeRange({ disabled, label, start, end, onChange }: {
   onChange: (value: {start: string; end: string}) => void;
 }) {
   return <View style={ui.row}>
-    <TextInput accessibilityLabel={label + '开始时间'} placeholder="08:00" style={[ui.field, { flex: 1, minWidth: 0, width: 0 }]}
-      editable={!disabled} maxLength={5} value={start} onChangeText={value => onChange({start: value, end})} />
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <TimeField label={label + '开始时间'} disabled={disabled} value={start}
+        onChange={value => onChange({ start: value, end })} />
+    </View>
     <Text style={ui.copy}>至</Text>
-    <TextInput accessibilityLabel={label + '结束时间'} placeholder="09:00" style={[ui.field, { flex: 1, minWidth: 0, width: 0 }]}
-      editable={!disabled} maxLength={5} value={end} onChangeText={value => onChange({start, end: value})} />
+    <View style={{ flex: 1, minWidth: 0 }}>
+      <TimeField label={label + '结束时间'} disabled={disabled} value={end}
+        onChange={value => onChange({ start, end: value })} />
+    </View>
   </View>;
+}
+
+function defaultSlot(): { start: string; end: string } {
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Shanghai', hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+    }).formatToParts(new Date());
+    const hour = Number(parts.find(part => part.type === 'hour')?.value ?? 18);
+    const minute = Number(parts.find(part => part.type === 'minute')?.value ?? 0);
+    let start = Math.ceil((hour * 60 + minute + 5) / 15) * 15;
+    let end = start + 30;
+    if (end > 23 * 60 + 55) {
+      if (start <= 23 * 60 + 30) end = 23 * 60 + 55;
+      else { start = 8 * 60; end = 9 * 60; }
+    }
+    const format = (value: number) => String(Math.floor(value / 60)).padStart(2, '0') + ':' + String(value % 60).padStart(2, '0');
+    return { start: format(start), end: format(end) };
+  } catch {
+    return { start: '18:00', end: '19:00' };
+  }
 }
 
 export default function SettingsScreen() {
@@ -65,7 +90,7 @@ export default function SettingsScreen() {
   const [goalCode, setGoalCode] = useState<string | null>(null);
   const [draft, setDraft] = useState<PreferencesDraft>({
     timezone: 'Asia/Shanghai',
-    availableSlots: [{ weekdays: [...WEEKDAYS], start: '18:00', end: '19:00' }],
+    availableSlots: [{ weekdays: [...WEEKDAYS], ...defaultSlot() }],
     reminderLimit: 2,
     quietHours: null,
   });
@@ -200,7 +225,7 @@ export default function SettingsScreen() {
           {errorLine('goalCode')}
         </Card>
         <Card title="什么时候有空？">
-          <Text style={ui.copy}>只安排确认之后的行动。想今天开始，请选中今天和稍后的时段。</Text>
+          <Text style={ui.copy}>只安排确认之后的行动。想今天开始，请选择今天稍后的时段；如果今天已过所选时段，今天不会补生成行动，计划从下一个匹配日期开始。</Text>
           {draft.availableSlots.map((slot, index) =>
             <View key={index} style={{ gap: 10 }}>
               <Text style={{ color: colors.primary, fontWeight: '700' }}>时段 {index+1} · 每周重复</Text>

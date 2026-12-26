@@ -1,4 +1,4 @@
-import type { PlanTemplate } from '@wellloop/contracts/types';
+import type { PlanTemplate, PreferencesView } from '@wellloop/contracts/types';
 import { DomainError } from '../errors.ts';
 import type { ContentLibrary } from '../content.ts';
 
@@ -58,4 +58,31 @@ export function normalizeTemplates(raw: unknown, content: ContentLibrary): PlanT
     });
   }
   return templates;
+}
+
+function minutes(value: string): number {
+  const [hour, minute] = value.split(':').map(Number);
+  return hour * 60 + minute;
+}
+
+/** Use the full weekday set of the matching available slot instead of a model-chosen subset. */
+export function alignWeekdaysToSlots(
+  templates: PlanTemplate[],
+  preferences: PreferencesView,
+): PlanTemplate[] {
+  return templates.map((template) => {
+    const start = minutes(template.startTime);
+    const end = start + template.durationMinutes;
+    const slot = preferences.availableSlots.find(
+      (candidate) =>
+        template.weekdays.every((day) => candidate.weekdays.includes(day)) &&
+        start >= minutes(candidate.start) &&
+        end <= minutes(candidate.end),
+    );
+    if (!slot) return template;
+    return {
+      ...template,
+      weekdays: [...new Set(slot.weekdays)].sort((a, b) => a - b),
+    };
+  });
 }

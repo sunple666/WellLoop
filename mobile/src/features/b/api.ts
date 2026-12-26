@@ -1,5 +1,8 @@
+import { buildReview, comparable, checkedEvents, eventReceipt } from './review';
 import type {
+  PlanDecisionInput, PlanDecisionResponse, AdjustmentOptionsResponse,
   CleanupProof, CleanupStatus, CleanupScope, PersonalData,
+  EventResolveInput, EventFeedbackInput,
   PlanCommitRequest,
   ReviewInsights, DecisionReason, ReasonDetail,
   Topic,
@@ -54,7 +57,18 @@ export function isDemoMode() {
 }
 
 const pendingRequestIds = new Map<string, string>();
-registerAccountCleanup(async () => { pendingRequestIds.clear(); });
+function freshDemo() {
+  return {
+    goal: demoGoal, preferences: demoPreferences, autonomy: demoAutonomy,
+    change: demoChange as ChangeView | null, events: demoEvents, review: demoReview,
+    confirmations: new Map<string, Plan>(),
+  };
+}
+let demo = freshDemo();
+registerAccountCleanup(async () => {
+  pendingRequestIds.clear();
+  demo = freshDemo();
+});
 
 export function getOrCreateRequestId(scope: string): string {
   const existing = pendingRequestIds.get(scope);
@@ -99,25 +113,25 @@ export async function fetchHealthCatalog(): Promise<HealthCatalogView> {
 }
 
 export async function fetchGoal(): Promise<Goal | null> {
-  if (isDemoMode()) return delay(demoGoal);
+  if (isDemoMode()) return delay(demo.goal);
   const data = await apiRequest<{ goal: Goal | null }>('/goal');
   return data.goal;
 }
 
 export async function saveGoal(body: PutGoalRequest): Promise<Goal> {
-  if (isDemoMode()) return delay({ ...demoGoal, goalCode: body.goalCode, revision: demoGoal.revision + 1 });
+  if (isDemoMode()) return delay(demo.goal = { ...demo.goal, goalCode: body.goalCode, revision: demo.goal.revision + 1 });
   const data = await apiRequest<{ goal: Goal }>('/goal', { method: 'PUT', body });
   return data.goal;
 }
 
 export async function fetchPreferences(): Promise<Preferences | null> {
-  if (isDemoMode()) return delay(demoPreferences);
+  if (isDemoMode()) return delay(demo.preferences);
   const data = await apiRequest<{ preferences: Preferences | null }>('/preferences');
   return data.preferences;
 }
 
 export async function savePreferences(body: PutPreferencesRequest): Promise<Preferences> {
-  if (isDemoMode()) return delay({ ...demoPreferences, ...body, revision: demoPreferences.revision + 1 });
+  if (isDemoMode()) return delay(demo.preferences = { ...demo.preferences, ...body, revision: demo.preferences.revision + 1 });
   const data = await apiRequest<{ preferences: Preferences }>('/preferences', { method: 'PUT', body });
   return data.preferences;
 }
@@ -135,14 +149,18 @@ export async function fetchDraft(id: string): Promise<Draft> {
 }
 
 export async function confirmPlan(body: PlanCommitRequest): Promise<Plan> {
-  if (isDemoMode()) return delay({ ...demoPlan, version: demoPlan.version + 1 });
+  if (isDemoMode()) {
+    const plan = demo.confirmations.get(body.requestId) ?? { ...demoPlan, version: demoPlan.version + 1 };
+    demo.confirmations.set(body.requestId, plan);
+    return delay(plan);
+  }
   const data = await apiRequest<{ requestId: string; plan: Plan }>('/plans/confirm', { method: 'POST', body });
   return data.plan;
 }
 
 /** 结果未知：GET /requests/:requestId；404 仅表示未找到，不代表旧请求已停止。 */
 export async function fetchPlanRequest(requestId: string): Promise<Plan | null> {
-  if (isDemoMode()) return delay(demoPlan);
+  if (isDemoMode()) return delay(demo.confirmations.get(requestId) ?? null);
   try {
     const data = await apiRequest<{ requestId: string; plan: Plan }>(
       `/requests/${encodeURIComponent(requestId)}`,
@@ -177,7 +195,7 @@ export async function fetchWeekStats(weekStart?: string): Promise<WeekStats> {
 // ---------------------------------------------------------------------------
 
 export async function fetchAutonomy(): Promise<AutonomyView> {
-  if (isDemoMode()) return delay(demoAutonomy);
+  if (isDemoMode()) return delay(demo.autonomy);
   return apiRequest<AutonomyView>('/autonomy');
 }
 
@@ -185,30 +203,29 @@ export async function fetchAutonomy(): Promise<AutonomyView> {
 export async function saveAutonomy(
   body: Omit<AutonomyView, 'revision'> & { baseRevision: number },
 ): Promise<AutonomyView> {
-  if (isDemoMode()) return delay({ ...demoAutonomy, ...body, revision: demoAutonomy.revision + 1 });
+  if (isDemoMode()) return delay(demo.autonomy = { ...demo.autonomy, ...body, revision: demo.autonomy.revision + 1 });
   return apiRequest<AutonomyView>('/autonomy', { method: 'PUT', body });
 }
 
 export async function fetchReview(weekStart?: string): Promise<ReviewView> {
   if (isDemoMode()) {
-    return delay(!weekStart || weekStart === demoReview.stats.weekStart ? demoReview : demoLowSampleReview);
+    return delay(!weekStart || weekStart === demoReview.stats.weekStart ? demo.review : demoLowSampleReview);
   }
-  const data = await apiRequest<ReviewView>('/agent/weekly-review', {
-    method: 'POST',
-    body: weekStart ? { weekStart } : {},
-  });
-  return data;
+  const stats = await fetchWeekStats(weekStart);
+  return buildReview(stats, () => apiRequest<ReviewView>('/agent/weekly-review', {
+    method: 'POST', body: { weekStart: stats.weekStart },
+  }));
 }
 
 export async function confirmBarriers(payload: BarrierConfirmPayload): Promise<ReviewView> {
-  if (isDemoMode()) return delay({ ...demoReview, confirmedSummary: payload.note ?? '已确认（演示）' });
+  if (isDemoMode()) return delay(demo.review = { ...demo.review, confirmedSummary: payload.note ?? '已确认（演示）' });
   return apiRequest<ReviewView>('/barriers/confirm', { method: 'POST', body: payload });
 }
 
 export async function fetchAdjustments(): Promise<AdjustmentOptionView[]> {
   if (isDemoMode()) return delay(demoAdjustments);
-  return apiRequest<{ options: AdjustmentOptionView[] }>('/agent/adjustments', { method: 'POST', body: {} })
-    .then((data) => data.options);
+  const result = await apiRequest<AdjustmentOptionsResponse>('/agent/adjustments', { method: 'POST', body: {} });
+  return comparable(result.options);
 }
 
 /** 修改方案后需重新预览校验；提交使用 requestId 幂等。 */
@@ -216,15 +233,11 @@ export function previewAdjustment(optionId: string, revised: Plan['templates']) 
   return apiRequest<AdjustmentOptionView>('/plans/adjustment-preview', { method: 'POST', body: {optionId, revised} });
 }
 
-export async function submitDecision(body: ReasonDetail & {
-  requestId: string;
-  optionId: string;
-  decision: 'accept' | 'modify' | 'reject' | 'keep' | 'pause';
-  reasonCode: string | null;
-  revised?: unknown;
-}): Promise<{ plan: Plan; requestId: string }> {
+export async function submitDecision(body: PlanDecisionInput): Promise<PlanDecisionResponse> {
   if (isDemoMode()) return delay({ plan: demoPlan, requestId: body.requestId });
-  return apiRequest<{ plan: Plan; requestId: string }>('/plans/decisions', { method: 'POST', body });
+  const result = await apiRequest<PlanDecisionResponse>('/plans/decisions', { method: 'POST', body });
+  if (result?.requestId !== body.requestId || !result.plan?.id) throw new Error('回执不匹配，请重试查询。');
+  return result;
 }
 
 export async function setPlanPaused(paused: boolean): Promise<Plan> {
@@ -236,47 +249,58 @@ export async function setPlanPaused(paused: boolean): Promise<Plan> {
 }
 
 export async function fetchEvents(): Promise<EventView[]> {
-  if (isDemoMode()) return delay(demoEvents);
-  return apiRequest<{ events: EventView[] }>('/events').then((data) => data.events);
+  if (isDemoMode()) return delay(demo.events);
+  return apiRequest<{ events: EventView[] }>('/events').then((data) => checkedEvents(data.events));
 }
 
 /** 稍后：不改计划、不算正式决定、不重置计数。A/B 上报实际展示后才记已提示。 */
+function demoEvent(id: string, status: 'deferred' | 'resolved') {
+  const original = demo.events.find(item => item.id === id);
+  if (!original) throw new Error('待办不存在');
+  const updated = { ...original, status, prompted: true };
+  demo.events = demo.events.map(item => item.id === id ? updated : item);
+  return delay(updated);
+}
+
 export async function deferEvent(id: string): Promise<EventView> {
-  if (isDemoMode()) return delay({ ...demoEvents[0], id, status: 'deferred', prompted: true });
+  if (isDemoMode()) return demoEvent(id, 'deferred');
   return apiRequest<{ event: EventView }>(`/events/${encodeURIComponent(id)}/defer`, {
     method: 'POST',
     body: {},
-  }).then((data) => data.event);
+  }).then((data) => eventReceipt(data.event, id, 'deferred'));
 }
 
 export async function resolveEvent(
   id: string,
-  body: ReasonDetail & { decision: 'adjust' | 'pause' | 'keep'; reasonCode: string | null },
+  body: EventResolveInput,
 ): Promise<EventView> {
-  if (isDemoMode()) return delay({ ...demoEvents[0], id, status: 'resolved', prompted: true });
+  if (isDemoMode()) return demoEvent(id, 'resolved');
   return apiRequest<{ event: EventView }>(`/events/${encodeURIComponent(id)}/resolve`, {
     method: 'POST',
     body,
-  }).then((data) => data.event);
+  }).then((data) => eventReceipt(data.event, id, 'resolved'));
 }
 
 export async function reportEventFeedback(
   id: string,
-  body: { displayed: boolean; response: 'deferred' | 'closed' | 'accepted' | 'dismissed' },
+  body: EventFeedbackInput,
 ): Promise<void> {
   if (isDemoMode()) return delay(undefined);
   await apiRequest(`/events/${encodeURIComponent(id)}/feedback`, { method: 'POST', body });
 }
 
 export async function fetchCurrentChange(): Promise<ChangeView | null> {
-  if (isDemoMode()) return delay(demoChange);
+  if (isDemoMode()) return delay(demo.change);
   const data = await apiRequest<{ change: ChangeView | null }>('/changes/current');
   return data.change;
 }
 
 /** 撤销须联网执行；失败保留真实当前状态并可重试。 */
 export async function undoChange(id: string, requestId: string): Promise<Plan> {
-  if (isDemoMode()) return delay(demoPlan);
+  if (isDemoMode()) {
+    demo.change = null;
+    return delay(demoPlan);
+  }
   return apiRequest<{ plan: Plan }>(`/changes/${encodeURIComponent(id)}/undo`, {
     method: 'POST',
     body: { requestId },
@@ -284,7 +308,13 @@ export async function undoChange(id: string, requestId: string): Promise<Plan> {
 }
 
 export async function fetchDataSummary(): Promise<DataSummary> {
-  if (isDemoMode()) return delay(demoDataSummary);
+  if (isDemoMode()) {
+    const p = demo.preferences;
+    return delay({ ...demoDataSummary, goalCode: demo.goal.goalCode, preferences: {
+      timezone: p.timezone, availableSlotsCount: p.availableSlots.length,
+      reminderLimit: p.reminderLimit, quietHours: !!p.quietHours,
+    } });
+  }
   const data = await apiRequest<PersonalData>('/data');
   const prefs = data.preferences;
   return {

@@ -52,6 +52,29 @@ test('model output is normalized from approved content and labelled agent', asyn
   assert.equal(captured.includes('record'), false);
 });
 
+test('model weekday subset is expanded to the full available slot weekdays', async () => {
+  const model: AgentModel = {
+    async run() {
+      return {
+        templates: rawTemplates().map((template) => ({
+          ...template,
+          weekdays: [1, 2, 3, 4, 5],
+        })),
+      };
+    },
+  };
+  const module = createDModule({
+    stats: statsProvider(stats()),
+    clock: mutableClock().clock,
+    model,
+  });
+  const draft = await module.agent.generateInitialPlan('u1', context());
+  assert.equal(draft.source, 'agent');
+  for (const template of draft.templates) {
+    assert.deepEqual(template.weekdays, [1, 2, 3, 4, 5, 6, 7]);
+  }
+});
+
 test('invalid model output retries once and then falls back to rules', async () => {
   let calls = 0;
   const model: AgentModel = {

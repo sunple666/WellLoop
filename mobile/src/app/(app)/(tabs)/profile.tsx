@@ -8,7 +8,7 @@ import { AccountSection } from '../../../features/account/AccountSection';
 import { useToday } from '../../../features/today/TodayProvider';
 import { supported } from '../../../features/today/notifications';
 import {
-  ApiError, cleanupStatus, submitCleanup, fetchDataSummary, isDemoMode, reauthenticate,
+  ApiError, cleanupStatus, submitCleanup, fetchDataSummary, isDemoMode, reauthenticate, setPlanPaused,
 } from '../../../features/b/api';
 import { Button, Card, ChoiceGroup, KeyValue, Screen, StateLine, statusIcon } from '../../../features/b/components/ui';
 import type { DataSummary } from '../../../features/b/viewmodels';
@@ -24,6 +24,7 @@ export default function ProfileScreen() {
   const [password, setPassword] = useState('');
   const [proof, setProof] = useState<CleanupProof | null>(null);
   const [busy, setBusy] = useState(false);
+  const [planBusy, setPlanBusy] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -51,6 +52,24 @@ export default function ProfileScreen() {
     setManage(false);
     setActionError(null);
     setSubmitted(false);
+  }
+
+  async function togglePlanPaused() {
+    if (planBusy || !summary?.planVersion) return;
+    setPlanBusy(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const paused = state.today?.plan?.status === 'paused';
+      await setPlanPaused(!paused);
+      await store.sync(true);
+      reload();
+      setNotice(paused ? '计划已恢复，今日行动重新生效。' : '计划已暂停，不再生成新的行动和提醒。');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : '计划状态更新失败');
+    } finally {
+      setPlanBusy(false);
+    }
   }
 
   async function handleReauth() {
@@ -122,17 +141,19 @@ export default function ProfileScreen() {
         <Button label="目标与偏好" variant="secondary" onPress={() => router.push('/settings')} />
         {!summary?.planVersion && summary?.goalCode && summary.preferences &&
           <Button label="预览初始计划" onPress={() => router.push('/draft')} />}
-        {isDemoMode() && <>
+        {summary?.planVersion && <>
+          <Button label={state.today?.plan?.status === 'paused' ? '恢复计划' : '暂停计划'} variant="secondary"
+            loading={planBusy} onPress={() => void togglePlanPaused()} />
           <Button label="自主权" variant="secondary" onPress={() => router.push('/autonomy')} />
           <Button label="变更与撤销" variant="secondary" onPress={() => router.push('/change')} />
         </>}
       </Card>
-      <Card title="行动提醒">
+      {!isDemoMode() && <Card title="行动提醒">
         <StateLine icon="i" text={supported ? reminderStatus : '可在 Android 设备上开启本地提醒。'} />
         {state.preferences && <KeyValue label="每日上限" value={state.preferences.reminderLimit + ' 次'} />}
         {state.preferences?.quietHours && <KeyValue label="免打扰" value={state.preferences.quietHours.start + '–' + state.preferences.quietHours.end} />}
         {supported && <Button label={enabled ? '关闭本机提醒' : '开启本机提醒'} onPress={toggleReminders} />}
-      </Card>
+      </Card>}
       {!isDemoMode() && summary && !submitted && <View style={{ gap: 10, paddingTop: 12, borderTopWidth: 1, borderColor: colors.border }}>
         <Text style={ui.section}>数据与隐私</Text>
         <Text style={ui.copy}>清除记录和删除账户都需要再次验证密码。操作完成后无法恢复。</Text>
@@ -178,6 +199,9 @@ export default function ProfileScreen() {
                 accessibilityLabel="账户密码"
                 value={password}
                 onChangeText={setPassword}
+                editable={!busy}
+                autoCapitalize="none"
+                autoCorrect={false}
                 secureTextEntry
                 placeholder="输入账户密码进行身份复核"
                 style={ui.field}
